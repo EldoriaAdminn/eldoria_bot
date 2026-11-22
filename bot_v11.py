@@ -71,6 +71,11 @@ POINT_BASE = 420
 POINT_STEP = 30
 POINT_MIN = 180
 MAX_CITY = 12
+CITY_LEVEL_TITLES = {
+    1: "دهکده‌ی نوپا", 2: "آبادی", 3: "روستا", 4: "شهرک", 5: "شهر", 6: "شهر آباد",
+    7: "شهر باشکوه", 8: "کلان‌شهر", 9: "پایتخت منطقه", 10: "پایتخت سلطنتی",
+    11: "امپراتوری", 12: "پادشاهی افسانه‌ای",
+}
 
 BANK_RATE = 0.002
 BANK_MAX_HOURS = 24
@@ -437,6 +442,13 @@ _RESTORED_AT_BOOT = None
 def _tg_http(url, data=None, timeout=60):
     import urllib.parse
     import urllib.request
+    if PROXY_URL and PROXY_URL.lower().startswith(("socks4://", "socks5://", "socks5h://")):
+        # urllib.ProxyHandler از SOCKS پشتیبانی نمی‌کند؛ مسیر بکاپ را با همان نوع پراکسی سازگار می‌کنیم.
+        import httpx
+        with httpx.Client(proxy=PROXY_URL, timeout=timeout) as client:
+            response = client.post(url, data=data) if data else client.get(url)
+            response.raise_for_status()
+            return response.content
     handlers = []
     if PROXY_URL:
         handlers.append(urllib.request.ProxyHandler({"https": PROXY_URL, "http": PROXY_URL}))
@@ -600,6 +612,21 @@ CREATE TABLE IF NOT EXISTS city_log(
     id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
     action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', ts REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_city_log_chat ON city_log(chat_id, id DESC);
+CREATE TABLE IF NOT EXISTS city_profiles(
+    chat_id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', motto TEXT NOT NULL DEFAULT '',
+    specialty TEXT NOT NULL DEFAULT '', renown INTEGER NOT NULL DEFAULT 0,
+    founder_id INTEGER NOT NULL DEFAULT 0, founded_at REAL NOT NULL DEFAULT 0,
+    completed_projects INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS city_projects(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, project_key TEXT NOT NULL,
+    title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', resource TEXT NOT NULL,
+    goal INTEGER NOT NULL, progress INTEGER NOT NULL DEFAULT 0,
+    reward_renown INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active',
+    started_at REAL NOT NULL, completed_at REAL NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS idx_city_projects_active ON city_projects(chat_id, status, id DESC);
+CREATE TABLE IF NOT EXISTS city_achievements(
+    chat_id INTEGER NOT NULL, achievement_key TEXT NOT NULL, unlocked_at REAL NOT NULL,
+    PRIMARY KEY(chat_id, achievement_key));
 CREATE TABLE IF NOT EXISTS duel_requests(
     id INTEGER PRIMARY KEY AUTOINCREMENT, challenger INTEGER NOT NULL, target INTEGER NOT NULL,
     stake INTEGER NOT NULL, chat_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
@@ -751,6 +778,7 @@ def ensure_columns(table, cols):
 _INT0 = "INTEGER NOT NULL DEFAULT 0"
 _REAL0 = "REAL NOT NULL DEFAULT 0"
 _TXT0 = "TEXT NOT NULL DEFAULT ''"
+ensure_columns("global_point_cooldown", {"cooldown": "INTEGER NOT NULL DEFAULT 420"})
 ensure_columns("users", {
     "xp": _INT0, "work_count": _INT0, "adv_count": _INT0, "streak": _INT0, "job": _TXT0,
     "gender": _TXT0, "cls": _TXT0, "created": _REAL0,
@@ -774,6 +802,7 @@ ensure_columns("abyss_boss_state", {"phase": "INTEGER NOT NULL DEFAULT 1", "hits
 # انجمن‌های قدیمی با حالت آزاد شروع می‌شوند تا عضویت قبلی‌شان ناگهان مسدود نشود.
 ensure_columns("guilds", {"join_mode": "TEXT NOT NULL DEFAULT 'open'"})
 ensure_columns("guild_war_member", {"donated": _INT0})
+ensure_columns("abyss_players", {"last_hit": _REAL0})
 ensure_columns("chats", {"season_seen": _INT0, "world_spawn_seen": _INT0, "world_end_seen": _INT0,
                          "chest_next": _REAL0, "digest_day": _INT0, "digest_off": _INT0})
 ensure_columns("daily_stats", {"sent": _INT0})
@@ -906,12 +935,20 @@ def has_char(u):
     return bool(u) and u["gender"] in GENDERS and u["cls"] in CLASSES
 
 
+_membership_ok_until = {}
+
+
 async def check_membership(ctx, uid):
     """عضویت در کانال/گروه عمومی اجباری را با سیاست fail-closed بررسی می‌کند.
 
     اگر تلگرام پاسخ ندهد، دسترسی موقتاً داده نمی‌شود تا محدودیت با خطای شبکه دور زده نشود.
     گروه خصوصیِ دارای invite link به‌تنهایی قابل راستی‌آزمایی نیست؛ لینک آن صرفاً نمایش داده می‌شود.
     """
+    now_mono = time.monotonic()
+    if _membership_ok_until.get(uid, 0) > now_mono:
+        return True, None
+    if len(_membership_ok_until) > 50000:
+        _membership_ok_until.clear()
     missing = []
     errors = []
 
@@ -946,6 +983,7 @@ async def check_membership(ctx, uid):
         return False, ("\n".join(lines), Markup(buttons) if buttons else None)
 
     if not missing:
+        _membership_ok_until[uid] = now_mono + 60
         return True, None
 
     lines = ["🔒 برای ورود به سرزمین ماجراجویی باید عضو موارد زیر باشی:\n"]
@@ -1056,7 +1094,8 @@ def set_time(uid, col):
 
 
 def today():
-    return time.strftime("%Y-%m-%d")
+    # همه‌ی محدودیت‌های روزانه با نیمه‌شب تهران هماهنگ هستند.
+    return str(tehran_day())
 
 
 def bump(uid, col):
@@ -1322,14 +1361,15 @@ def parse_command(text, bot_username):
             return None
         slash = True
     rest = parts[1:]
-    if len(rest) >= 2:   # دستورهای سه‌کلمه‌ای مثل «احضار غول جهانی»
-        c = REGISTRY.get(_key(first + " " + rest[0] + " " + rest[1]))
-        if c and (c.args or not rest[2:]):
-            return c, rest[2:]
-    if rest:
-        c = REGISTRY.get(_key(first + " " + rest[0]))
-        if c and (c.args or not rest[1:]):
-            return c, rest[1:]
+    if not (first.isascii() and not slash):
+        if len(rest) >= 2:   # دستورهای سه‌کلمه‌ای مثل «احضار غول جهانی»
+            c = REGISTRY.get(_key(first + " " + rest[0] + " " + rest[1]))
+            if c and (c.args or not rest[2:]):
+                return c, rest[2:]
+        if rest:
+            c = REGISTRY.get(_key(first + " " + rest[0]))
+            if c and (c.args or not rest[1:]):
+                return c, rest[1:]
     c = REGISTRY.get(_key(first))
     if not c or (first.isascii() and not slash):
         return None
@@ -1427,6 +1467,12 @@ async def router(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     if is_banned(user.id) and not is_admin(user.id):
         return
+    # عضویت پیش از ثبت فعالیت گروه، اجرای تیک‌ها و پاداش پیام عادی بررسی می‌شود.
+    if not is_admin(user.id) and (REQUIRED_CHANNEL or REQUIRED_GROUP):
+        ok, payload = await check_membership(ctx, user.id)
+        if not ok:
+            text, kb = payload
+            return await msg.reply_text(text, reply_markup=kb)
     touch_chat(chat, user.id)
     await boss_tick(ctx, chat.id)
     await season_tick(ctx, chat.id)
@@ -1445,12 +1491,6 @@ async def router(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     u = get_user(user)
     if cmd.fn is not cmd_start and not has_char(u) and not is_admin(user.id):
         return await nag_create(update, ctx)
-    # اجبار عضویت در کانال/گروه (اگر تنظیم شده باشد)
-    if not is_admin(user.id) and (REQUIRED_CHANNEL or REQUIRED_GROUP):
-        ok, payload = await check_membership(ctx, user.id)
-        if not ok:
-            text, kb = payload
-            return await msg.reply_text(text, reply_markup=kb)
     lvl = level_of(u["xp"])
     if cmd.level and lvl < cmd.level and not is_admin(user.id):
         return await msg.reply_text(
@@ -1837,19 +1877,34 @@ async def cmd_work(update, ctx, args):
     married = spouse_of(uid) is not None
     if married:
         gain = int(gain * (1 + MARRY_BONUS / 100))
+    city_project_note = ""
     with tx():
         db.execute("UPDATE users SET coins=coins+?, last_work=?, work_count=work_count+1 WHERE id=?",
                    (gain, time.time(), uid))
         bump(uid, "work")
-        xp, note = grant_xp(uid, 6 + min(5, academy_level))
+        city_profile = ensure_city_profile(chat_id) if update.effective_chat.type in ("group", "supergroup") and city_level(chat_id) > 0 else None
+        specialty_xp = 1 if city_profile and city_profile["specialty"] == "academy" else 0
+        xp, note = grant_xp(uid, 6 + min(5, academy_level) + specialty_xp)
         if mine_level:
             resource_col = random.choices(["wood", "stone", "iron"], [50, 35, 15])[0]
+            profile = ensure_city_profile(chat_id)
             resource_gain = random.randint(1, max(1, mine_level))
+            if profile["specialty"] == "industry":
+                resource_gain += 1
             city_resources(chat_id)
-            db.execute(f"UPDATE city_resources SET {resource_col}={resource_col}+? WHERE chat_id=?", (resource_gain, chat_id))
-            db.execute(f"INSERT INTO city_contributions(chat_id,user_id,{resource_col},updated) VALUES(?,?,?,?) "
-                       f"ON CONFLICT(chat_id,user_id) DO UPDATE SET {resource_col}={resource_col}+excluded.{resource_col},updated=excluded.updated",
-                       (chat_id,uid,resource_gain,time.time()))
+            cap = city_capacity(chat_id, resource_col) if "city_capacity" in globals() else 5000 + city_building_level(chat_id, "خزانه") * 2500
+            current = db.execute(f"SELECT {resource_col} AS amount FROM city_resources WHERE chat_id=?", (chat_id,)).fetchone()["amount"]
+            actual_gain = max(0, min(resource_gain, cap - current))
+            if actual_gain:
+                db.execute(f"UPDATE city_resources SET {resource_col}={resource_col}+? WHERE chat_id=?", (actual_gain, chat_id))
+                db.execute(f"INSERT INTO city_contributions(chat_id,user_id,{resource_col},updated) VALUES(?,?,?,?) "
+                           f"ON CONFLICT(chat_id,user_id) DO UPDATE SET {resource_col}={resource_col}+excluded.{resource_col},updated=excluded.updated",
+                           (chat_id,uid,actual_gain,time.time()))
+                if city_level(chat_id) > 0:
+                    project_result = city_project_progress(chat_id, resource_col, actual_gain)
+                    if project_result and project_result.get("completed"):
+                        city_project_note = f"\n🎉 پروژه‌ی {project_result['title']} تکمیل شد! +{project_result['renown']} آوازه‌ی شهر"
+            resource_gain = actual_gain
     perks = []
     if bonus:
         perks.append(f"🏰 انجمن +{bonus}٪")
@@ -1875,7 +1930,7 @@ async def cmd_work(update, ctx, args):
     if perks:
         text += "\n" + "  ".join(perks)
     chat_score(update.effective_chat.id, 2)
-    await reply_game(update, ctx, text + note, "work")
+    await reply_game(update, ctx, text + note + city_project_note, "work")
 
 
 def city_level(chat_id):
@@ -1899,7 +1954,7 @@ async def cmd_point(update, ctx, args):
     cd = point_cooldown(city_level(chat_id))
     # کول‌داون پوینت سراسری است؛ تعویض گروه راه دورزدن زمان انتظار نیست.
     r = db.execute("SELECT ts FROM global_point_cooldown WHERE user_id=?", (uid,)).fetchone()
-    left = (r["ts"] if r else 0) + cd - time.time()
+    left = (r["ts"] if r else 0) + (r["cooldown"] if r else cd) - time.time()
     if left > 0:
         return await update.message.reply_text(f"⏳ {fmt_time(left)} دیگه می‌تونی پوینت بگیری.")
     gain = random.randint(3, 7) + level_of(u["xp"]) // 5
@@ -1908,8 +1963,9 @@ async def cmd_point(update, ctx, args):
     with tx():
         db.execute("UPDATE users SET coins=coins+? WHERE id=?", (gain, uid))
         now_point = time.time()
-        db.execute("INSERT INTO global_point_cooldown(user_id,ts) VALUES(?,?) "
-                   "ON CONFLICT(user_id) DO UPDATE SET ts=excluded.ts", (uid, now_point))
+        db.execute("INSERT INTO global_point_cooldown(user_id,ts,cooldown) VALUES(?,?,?) "
+                   "ON CONFLICT(user_id) DO UPDATE SET ts=excluded.ts,cooldown=excluded.cooldown",
+                   (uid, now_point, cd))
         # جدول قدیمی برای سازگاری با نسخه‌های قبلی حفظ می‌شود.
         db.execute("INSERT INTO last_point(user_id, chat_id, ts) VALUES(?,?,?) "
                    "ON CONFLICT(user_id, chat_id) DO UPDATE SET ts=excluded.ts",
@@ -2365,19 +2421,53 @@ async def cmd_top_duels(update, ctx, args):
         f"{i}. {r['name']} — {r['duel_wins']} برد / {r['duel_losses']} باخت" for i, r in enumerate(rows, 1)))
 
 
-# ============================== شهر ==============================
+# ============================== پادشاهی و شهرسازی ==============================
 CITY_BUILDINGS = {
-    "تالار": ("🏛 تالار شهر", "افزایش سقف ارتقای دیگر ساختمان‌ها"),
-    "آهنگری": ("⚒️ آهنگری", "هر سطح: +۲٪ سکه‌ی کار (تا ۲۰٪)"),
-    "آکادمی": ("📚 آکادمی", "هر سطح: +۱ XP برای کار (تا +۵)"),
-    "پادگان": ("🛡 پادگان", "هر سطح: +۲٪ آسیب به غول گروه (تا ۲۰٪)"),
-    "بازار": ("🏪 بازار", "هر سطح: نیم‌درصد کاهش کارمزد بازار (تا ۳٪)"),
-    "درمانگاه": ("🏥 درمانگاه", "هر سطح: +۲ جان آغازین در ماجراجویی"),
-    "معدن": ("⛏ معدن", "هنگام کار، منابع شهری تولید می‌کند"),
-    "خزانه": ("🏦 خزانه", "افزایش ظرفیت ذخیره‌ی منابع و سکه"),
+    "تالار": ("🏛 تالار فرمانروایی", "قلب شهر؛ سطح آن سقف رشد دیگر ساختمان‌ها را بالا می‌برد"),
+    "آهنگری": ("⚒️ آهنگری سلطنتی", "هر سطح: +۲٪ سکه‌ی کار (تا ۲۰٪)"),
+    "آکادمی": ("📚 آکادمی دانش", "هر سطح: +۱ XP برای کار (تا +۵)"),
+    "پادگان": ("🛡 پادگان نگهبانان", "هر سطح: +۲٪ آسیب به غول گروه (تا ۲۰٪)"),
+    "بازار": ("🏪 بازار بزرگ", "هر سطح: نیم‌درصد کاهش کارمزد بازار (تا ۳٪)"),
+    "درمانگاه": ("🏥 درمانگاه سپیده‌دم", "هر سطح: +۲ جان آغازین در ماجراجویی"),
+    "معدن": ("⛏ معدن ژرف", "هنگام کار، منابع شهری تولید می‌کند"),
+    "خزانه": ("🏦 خزانه‌ی زرین", "افزایش ظرفیت ذخیره‌ی منابع و سکه"),
 }
 CITY_BUILDING_MAX = 10
 CITY_RESOURCE_COST = {"چوب": ("wood", 100), "سنگ": ("stone", 140), "آهن": ("iron", 220), "سکه": ("coins", 1)}
+CITY_SPECIALTIES = {
+    "balanced": ("⚖️ متعادل", "پادشاهی‌ای همه‌فن‌حریف؛ بدون امتیاز ویژه و بدون نقطه‌ضعف"),
+    "industry": ("⚒️ صنعتی", "معدن شهر در هر بار کار، منابع بیشتری استخراج می‌کند"),
+    "academy": ("📚 دانش‌محور", "هر بار کار، یک XP اضافه برای قهرمانان گروه"),
+    "fortress": ("🛡 دژ مستحکم", "آسیب اعضای شهر به غول‌های گروه و جهان کمی افزایش می‌یابد"),
+    "trade": ("🏪 بازرگانی", "کارمزد بازار بازیکنان اندکی کاهش می‌یابد"),
+}
+CITY_DISTRICTS = [
+    ("🏛", "قلب فرمانروایی", "تالار و خزانه", "تالار", "خزانه"),
+    ("⚒️", "منطقه‌ی صنعت", "آهنگری و معدن", "آهنگری", "معدن"),
+    ("📚", "محله‌ی دانش", "آکادمی و درمانگاه", "آکادمی", "درمانگاه"),
+    ("🛡", "سنگرهای دفاعی", "پادگان و نگهبانان", "پادگان", None),
+    ("🏪", "بازارگاه بزرگ", "بازار و بازرگانان", "بازار", None),
+]
+CITY_PROJECTS = [
+    ("royal_road", "🛤 جاده‌ی شاهانه", "راه‌های شهر را سنگ‌فرش کنید تا بازرگانان و قهرمانان آسان‌تر رفت‌وآمد کنند.", "wood", 600, 120),
+    ("stone_bridge", "🌉 پل سنگی", "پل بزرگی بر فراز رودخانه بسازید؛ نشانه‌ای از اتحاد همه‌ی شهروندان.", "stone", 500, 150),
+    ("iron_foundry", "🔥 کوره‌ی آهنگری", "کوره‌ای عظیم برای شکوفایی صنعت و ساخت ابزارهای بهتر برپا کنید.", "iron", 250, 180),
+    ("royal_festival", "🎪 جشن پادشاهی", "میدان شهر را برای جشنی باشکوه آماده کنید؛ آوازه‌ی شهر را به دوردست‌ها برسانید.", "coins", 25000, 220),
+    ("grand_library", "📖 کتابخانه‌ی بزرگ", "دانش‌های کهن را گردآوری کنید و چراغ دانایی را در شهر روشن نگه دارید.", "wood", 1200, 300),
+    ("citadel_gate", "🚪 دروازه‌ی دژ", "دروازه‌ای باشکوه بسازید تا نماد استواری و شکوه سرزمینتان باشد.", "stone", 1500, 350),
+]
+CITY_RESOURCE_LABEL = {"wood": "چوب", "stone": "سنگ", "iron": "آهن", "coins": "سکه"}
+CITY_RESOURCE_EMOJI = {"wood": "🌲", "stone": "🪨", "iron": "⛓", "coins": "💰"}
+CITY_ACHIEVEMENTS = [
+    ("first_building", "🧱 نخستین سنگ‌بنا", "اولین ساختمان شهر را ارتقا دهید.", 50),
+    ("first_project", "🧭 معماران آینده", "نخستین پروژه‌ی عمرانی را کامل کنید.", 100),
+    ("five_projects", "🏗 استادان سازندگی", "پنج پروژه‌ی عمرانی را به پایان برسانید.", 250),
+    ("city_level_5", "🏙 شهرنشینان نامدار", "پادشاهی را به سطح ۵ برسانید.", 100),
+    ("city_level_10", "👑 تاج زرین", "پادشاهی را به سطح ۱۰ برسانید.", 300),
+    ("master_builders", "⚒️ دست‌های توانمند", "مجموع سطح ساختمان‌ها را به ۲۵ برسانید.", 200),
+    ("many_hands", "🤝 اتحاد شهروندان", "دست‌کم ۱۰ شهروند در آبادانی شهر مشارکت کنند.", 100),
+    ("all_buildings", "🏛 تمدن کامل", "تمام هشت ساختمان شهر را دست‌کم یک‌بار ارتقا دهید.", 350),
+]
 
 
 def city_resources(chat_id):
@@ -2390,46 +2480,262 @@ def city_building_level(chat_id, key):
     return r["level"] if r else 0
 
 
-def city_view(chat_id):
+def ensure_city_profile(chat_id, founder_id=0):
+    row = db.execute("SELECT * FROM city_profiles WHERE chat_id=?", (chat_id,)).fetchone()
+    if row:
+        if founder_id and not row["founder_id"]:
+            db.execute("UPDATE city_profiles SET founder_id=? WHERE chat_id=? AND founder_id=0", (founder_id, chat_id))
+            row = db.execute("SELECT * FROM city_profiles WHERE chat_id=?", (chat_id,)).fetchone()
+        return row
+    chat = db.execute("SELECT title FROM chats WHERE chat_id=?", (chat_id,)).fetchone()
+    default_name = (chat["title"] if chat and chat["title"] else "سرزمین نوپا")[:40]
+    db.execute("INSERT OR IGNORE INTO city_profiles(chat_id,name,motto,founder_id,founded_at) VALUES(?,?,?,?,?)",
+               (chat_id, default_name, "از اتحاد ما، شکوه این سرزمین ساخته می‌شود.", founder_id, time.time()))
+    return db.execute("SELECT * FROM city_profiles WHERE chat_id=?", (chat_id,)).fetchone()
+
+
+def city_active_project(chat_id):
+    return db.execute("SELECT * FROM city_projects WHERE chat_id=? AND status='active' ORDER BY id DESC LIMIT 1", (chat_id,)).fetchone()
+
+
+def ensure_city_project(chat_id):
+    active = city_active_project(chat_id)
+    if active:
+        return active
+    profile = ensure_city_profile(chat_id)
+    completed = int(profile["completed_projects"] or 0)
+    idx = completed % len(CITY_PROJECTS)
+    cycle = completed // len(CITY_PROJECTS)
+    key, title, desc, resource, goal, renown = CITY_PROJECTS[idx]
+    # پروژه‌ها پس از یک دور کامل تکرار می‌شوند؛ هر دور دشوارتر و پاداش‌دارتر است.
+    scale = min(3.0, (1 + max(0, city_level(chat_id)-1) * 0.12) * (1 + cycle * 0.15))
+    goal = int(goal * scale)
+    db.execute("INSERT INTO city_projects(chat_id,project_key,title,description,resource,goal,reward_renown,started_at) VALUES(?,?,?,?,?,?,?,?)",
+               (chat_id,key,title,desc,resource,goal,renown + city_level(chat_id)*10,time.time()))
+    return city_active_project(chat_id)
+
+
+def city_project_progress(chat_id, resource, amount):
+    project = city_active_project(chat_id)
+    if not project or project["resource"] != resource or amount <= 0:
+        return None
+    new_progress = min(project["goal"], project["progress"] + amount)
+    db.execute("UPDATE city_projects SET progress=? WHERE id=? AND status='active'", (new_progress, project["id"]))
+    if new_progress < project["goal"]:
+        return {"completed": False, "progress": new_progress, "goal": project["goal"]}
+    db.execute("UPDATE city_projects SET status='completed',completed_at=? WHERE id=? AND status='active'",
+               (time.time(), project["id"]))
+    db.execute("UPDATE city_profiles SET renown=renown+?,completed_projects=completed_projects+1 WHERE chat_id=?",
+               (project["reward_renown"], chat_id))
+    db.execute("INSERT INTO city_log(chat_id,user_id,action,detail,ts) VALUES(?,?,?,?,?)",
+               (chat_id,0,"project",f"پروژه‌ی {project['title']} تکمیل شد؛ +{project['reward_renown']} آوازه",time.time()))
+    return {"completed": True, "progress": new_progress, "goal": project["goal"],
+            "title": project["title"], "renown": project["reward_renown"]}
+
+
+def city_capacity(chat_id, col):
+    treasury_level = city_building_level(chat_id, "خزانه")
+    return (100000 + treasury_level * 50000) if col == "coins" else (5000 + treasury_level * 2500)
+
+
+def city_building_limit(chat_id, key):
+    lvl = city_level(chat_id)
+    if lvl <= 0:
+        return 0
+    if key == "تالار":
+        return min(CITY_BUILDING_MAX, lvl)
+    hall_level = city_building_level(chat_id, "تالار")
+    return min(CITY_BUILDING_MAX, lvl + hall_level)
+
+
+def city_check_achievements(chat_id):
+    if city_level(chat_id) <= 0:
+        return []
+    profile = ensure_city_profile(chat_id)
+    building_total = db.execute("SELECT COALESCE(SUM(level),0) FROM city_buildings WHERE chat_id=?", (chat_id,)).fetchone()[0]
+    building_count = db.execute("SELECT COUNT(*) FROM city_buildings WHERE chat_id=? AND level>0", (chat_id,)).fetchone()[0]
+    contributors = db.execute("SELECT COUNT(*) FROM city_contributions WHERE chat_id=?", (chat_id,)).fetchone()[0]
+    completed = int(profile["completed_projects"] or 0)
+    conditions = {
+        "first_building": building_total >= 1,
+        "first_project": completed >= 1,
+        "five_projects": completed >= 5,
+        "city_level_5": city_level(chat_id) >= 5,
+        "city_level_10": city_level(chat_id) >= 10,
+        "master_builders": building_total >= 25,
+        "many_hands": contributors >= 10,
+        "all_buildings": building_count >= len(CITY_BUILDINGS),
+    }
+    unlocked = []
+    for key, title, desc, reward in CITY_ACHIEVEMENTS:
+        if not conditions.get(key):
+            continue
+        cur = db.execute("INSERT OR IGNORE INTO city_achievements(chat_id,achievement_key,unlocked_at) VALUES(?,?,?)",
+                         (chat_id,key,time.time()))
+        if cur.rowcount:
+            db.execute("UPDATE city_profiles SET renown=renown+? WHERE chat_id=?", (reward,chat_id))
+            db.execute("INSERT INTO city_log(chat_id,user_id,action,detail,ts) VALUES(?,?,?,?,?)",
+                       (chat_id,0,"achievement",f"{title} — +{reward} آوازه",time.time()))
+            unlocked.append((title,reward))
+    return unlocked
+
+
+def city_view(chat_id, page="home"):
     lvl = city_level(chat_id)
     res = city_resources(chat_id)
+    profile = ensure_city_profile(chat_id)
+    newly_unlocked = city_check_achievements(chat_id) if lvl > 0 else []
+    profile = ensure_city_profile(chat_id)
     members = db.execute("SELECT COUNT(*) FROM chat_players WHERE chat_id=?", (chat_id,)).fetchone()[0]
-    total = db.execute("SELECT COUNT(*) FROM city_contributions WHERE chat_id=?", (chat_id,)).fetchone()[0]
+    contributors = db.execute("SELECT COUNT(*) FROM city_contributions WHERE chat_id=?", (chat_id,)).fetchone()[0]
+    total_building_levels = db.execute("SELECT COALESCE(SUM(level),0) FROM city_buildings WHERE chat_id=?", (chat_id,)).fetchone()[0]
     treasury_level = city_building_level(chat_id, "خزانه")
-    lines = ["🏰 <b>قلب تپنده‌ی سرزمین شما</b>", "━━━━━━━━━━━━━━━━━━",
-             f"✨ سطح شهر: <b>{lvl}/{MAX_CITY}</b>   👥 قهرمانان ثبت‌شده: <b>{members}</b>",
-             f"🌲 چوب: <b>{res['wood']:,}</b>   🪨 سنگ: <b>{res['stone']:,}</b>",
-             f"⛓ آهن: <b>{res['iron']:,}</b>   💰 خزانه: <b>{res['coins']:,}</b>",
-             f"🤝 مشارکت‌کنندگان: <b>{total}</b>",
-             f"📦 ظرفیت خزانه: منابع {5000 + treasury_level * 2500:,} | سکه {100000 + treasury_level * 50000:,}",
-             f"⏱ فاصله‌ی دریافت پوینت: {fmt_time(point_cooldown(lvl))}", "", "🏗 <b>ساختمان‌های شهر</b>"]
-    for key, (label, desc) in CITY_BUILDINGS.items():
-        bl = city_building_level(chat_id, key)
-        lines.append(f"{label} — سطح {bl}/{CITY_BUILDING_MAX} | {desc}")
-    lines += ["", "🌟 هر عضو می‌تواند به خزانه‌ی مشترک کمک کند.",
-              "برای کمک: اهدا چوب 10 | اهدا سنگ 10 | اهدا آهن 5 | اهدا سکه 1000",
-              "برای ارتقا: ارتقای ساختمان آهنگری"]
-    kb = None
-    if lvl >= MAX_CITY:
-        lines.append("\n👑 شهر به بالاترین سطح خود رسیده است!")
+    project = ensure_city_project(chat_id) if lvl > 0 else None
+    capacity_wood = city_capacity(chat_id, "wood")
+    capacity_coins = city_capacity(chat_id, "coins")
+    name = html.escape(profile["name"] or "سرزمین نوپا")
+    motto = html.escape(profile["motto"] or "از اتحاد ما، شکوه این سرزمین ساخته می‌شود.")
+    spec = CITY_SPECIALTIES.get(profile["specialty"] or "balanced", CITY_SPECIALTIES["balanced"])
+    kb_rows = [
+        [Btn("🏰 قلب پادشاهی", "ct:home"), Btn("🏗 مناطق و بناها", "ct:buildings")],
+        [Btn("🧭 طرح‌های عمرانی", "ct:project"), Btn("🤝 معماران شهر", "ct:contributors")],
+        [Btn("📜 سالنامه‌ی شهر", "ct:history"), Btn("🏆 پادشاهی‌ها", "ct:rank")],
+        [Btn("🏅 افتخارات شهر", "ct:achievements")],
+    ]
+    if page == "home":
+        if lvl <= 0:
+            lines = ["🌄 <b>سرزمینی در انتظار نخستین پادشاه...</b>", "━━━━━━━━━━━━━━━━━━",
+                     "در اینجا هنوز پرچمی برافراشته نشده است.",
+                     "با گردآوری سکه در خزانه، نخستین سنگ بنای پادشاهی را بگذارید.",
+                     "هر شهروند می‌تواند در ساخت آینده‌ی این سرزمین سهم داشته باشد.", "",
+                     "🎖 <b>آغاز فرمانروایی</b>", f"هزینه‌ی تأسیس و ارتقای شهر: <b>{upgrade_cost(0):,} سکه</b>",
+                     "برای کمک: <code>کمک شهر سکه 1000</code>"]
+        else:
+            lines = ["🌌 <b>سالنامه‌ی پادشاهی الدوریا</b>", "━━━━━━━━━━━━━━━━━━",
+                     f"👑 <b>{name}</b>  •  سطح <b>{lvl}/{MAX_CITY}</b>",
+                     f"🏙 جایگاه: <b>{CITY_LEVEL_TITLES.get(lvl, 'پادشاهی')}</b>",
+                     f"<i>«{motto}»</i>",
+                     f"🎖 گرایش پادشاهی: <b>{html.escape(spec[0])}</b>\n<i>{html.escape(spec[1])}</i>",
+                     f"✨ آوازه: <b>{profile['renown']:,}</b>  •  🏗 شکوه بناها: <b>{total_building_levels}</b>",
+                     f"👥 شهروندان فعال ثبت‌شده: <b>{members:,}</b>  •  🤝 حامیان: <b>{contributors:,}</b>",
+                     "━━━━━━━━━━━━━━━━━━",
+                     f"🌲 چوب <b>{res['wood']:,}/{capacity_wood:,}</b>  •  🪨 سنگ <b>{res['stone']:,}/{capacity_wood:,}</b>",
+                     f"⛓ آهن <b>{res['iron']:,}/{capacity_wood:,}</b>  •  💰 سکه <b>{res['coins']:,}/{capacity_coins:,}</b>",
+                     "━━━━━━━━━━━━━━━━━━",
+                     f"🧭 پروژه‌ی جاری: <b>{html.escape(project['title']) if project else 'در انتظار طرح تازه'}</b>"]
+            if project:
+                pct = int(project["progress"] * 100 / max(1, project["goal"]))
+                lines += [f"{bar(project['progress'], project['goal'], 12)}  {pct}%",
+                          f"نیاز: {CITY_RESOURCE_EMOJI[project['resource']]} {project['goal']:,} {CITY_RESOURCE_LABEL[project['resource']]} | انجام‌شده: {project['progress']:,}"]
+            lines += ["", "<i>هر کمک، یک آجر؛ هر همکاری، یک افسانه.</i>",
+                      "برای تغییر نام و شعار: <code>نام شهر ...</code> و <code>شعار شهر ...</code>",
+                      "برای دیدن راهنمای کامل شهرسازی: «راهنما» ← «شهرسازی و پادشاهی»"]
+        if lvl < MAX_CITY:
+            lines += ["", f"🏛 گام بعدی فرمانروایی: <b>{upgrade_cost(lvl):,} سکه</b> از خزانه"]
+            kb_rows.insert(0, [Btn(f"👑 ارتقای پادشاهی • {upgrade_cost(lvl):,} سکه", "city_up")])
+    elif page == "buildings":
+        lines = ["🏗 <b>مناطق و سازه‌های پادشاهی</b>", "━━━━━━━━━━━━━━━━━━",
+                 "هر بنا بخشی از روح شهر است؛ با هم بسازید تا همه از شکوه آن بهره‌مند شوند.", ""]
+        for emoji, district, desc, b1, b2 in CITY_DISTRICTS:
+            lines.append(f"{emoji} <b>{district}</b> — <i>{desc}</i>")
+            for key in (b1,b2):
+                if not key:
+                    continue
+                label, effect = CITY_BUILDINGS[key]
+                bl = city_building_level(chat_id,key)
+                limit = city_building_limit(chat_id,key)
+                lines.append(f"  {label}  <b>{bl}/{limit}</b>\n  <i>{effect}</i>")
+            lines.append("")
+        lines += ["📐 <b>قانون توسعه:</b> سطح تالار نمی‌تواند از سطح شهر بیشتر شود؛ تالار، سقف سایر بناها را افزایش می‌دهد.",
+                  "برای ارتقا: <code>ارتقای ساختمان آهنگری</code>",
+                  "نام و شعار: <code>نام شهر نام تازه</code> | <code>شعار شهر متن شعار</code>",
+                  "تخصص شهر: <code>تخصص شهر industry</code> (فقط یک‌بار قابل انتخاب است)"]
+    elif page == "project":
+        lines = ["🧭 <b>کارگاه بزرگ طرح‌های عمرانی</b>", "━━━━━━━━━━━━━━━━━━"]
+        if lvl <= 0:
+            lines += ["ابتدا پادشاهی را تأسیس کنید تا نخستین پروژه آغاز شود."]
+        else:
+            project = ensure_city_project(chat_id)
+            pct = int(project["progress"] * 100 / max(1,project["goal"]))
+            lines += [f"📜 <b>{html.escape(project['title'])}</b>", html.escape(project["description"]), "",
+                      f"{bar(project['progress'],project['goal'],14)}  <b>{pct}%</b>",
+                      f"{CITY_RESOURCE_EMOJI[project['resource']]} نیاز پروژه: <b>{project['goal']:,} {CITY_RESOURCE_LABEL[project['resource']]}</b>",
+                      f"📦 پیشرفت: <b>{project['progress']:,}</b> از {project['goal']:,}",
+                      f"🏅 پاداش تکمیل: <b>{project['reward_renown']:,} آوازه</b>", "",
+                      f"برای مشارکت: <code>کمک پروژه {CITY_RESOURCE_LABEL[project['resource']]} 100</code>",
+                      "منابع پروژه به خزانه‌ی شهر نیز افزوده می‌شوند."]
+            if project["progress"] >= project["goal"]:
+                lines.append("\n🎉 این طرح تکمیل شده؛ پروژه‌ی بعدی پس از ثبت پایان آن آغاز می‌شود.")
+    elif page == "contributors":
+        rows = db.execute("SELECT c.user_id,u.name,c.wood,c.stone,c.iron,c.coins,"
+                          "(c.wood*100+c.stone*140+c.iron*220+c.coins) AS value "
+                          "FROM city_contributions c LEFT JOIN users u ON u.id=c.user_id "
+                          "WHERE c.chat_id=? ORDER BY value DESC,c.updated LIMIT 10", (chat_id,)).fetchall()
+        lines = ["🤝 <b>تالار معماران و نیکوکاران</b>", "━━━━━━━━━━━━━━━━━━",
+                 "اینجا نام کسانی ثبت می‌شود که برای آینده‌ی شهر از دارایی خود گذشته‌اند.", ""]
+        medals = ["🥇","🥈","🥉"]
+        if not rows:
+            lines.append("هنوز نامی بر دیوار افتخار حک نشده است؛ اولین معمار باش!")
+        for i,r in enumerate(rows):
+            mark = medals[i] if i < 3 else f"{i+1}."
+            lines.append(f"{mark} <b>{html.escape(r['name'] or 'قهرمان')}</b> — <b>{r['value']:,}</b> ارزش مشارکت\n   🌲 {r['wood']:,}  🪨 {r['stone']:,}  ⛓ {r['iron']:,}  💰 {r['coins']:,}")
+    elif page == "history":
+        rows = db.execute("SELECT l.*,u.name FROM city_log l LEFT JOIN users u ON u.id=l.user_id WHERE l.chat_id=? ORDER BY l.id DESC LIMIT 12", (chat_id,)).fetchall()
+        lines = ["📜 <b>سالنامه‌ی رویدادهای شهر</b>", "━━━━━━━━━━━━━━━━━━"]
+        if not rows:
+            lines.append("این دفتر هنوز سفید است؛ نخستین برگ تاریخ را شما بنویسید.")
+        for r in rows:
+            action = {"donate":"🎁 بخشش به خزانه", "building":"🏗 ساخت‌وساز", "city_level":"👑 شکوه پادشاهی",
+                      "اهدای پرتگاه":"🌌 هدیه‌ی پرتگاه", "project":"🧭 تکمیل طرح عمرانی"}.get(r["action"],"📜 رویداد شهر")
+            lines.append(f"{action} — <b>{html.escape(r['name'] or 'شهروندان')}</b>\n└ {html.escape(r['detail'])}")
+    elif page == "rank":
+        rows = db.execute("SELECT c.chat_id,COALESCE(NULLIF(h.title,''),'سرزمین ناشناس') AS title,c.level,"
+                          "COALESCE(p.name,'') AS city_name,COALESCE(p.renown,0) AS renown,"
+                          "COALESCE((SELECT SUM(level) FROM city_buildings b WHERE b.chat_id=c.chat_id),0) AS buildings,"
+                          "COALESCE((SELECT SUM(d.wood*100+d.stone*140+d.iron*220+d.coins) FROM city_contributions d WHERE d.chat_id=c.chat_id),0) AS support "
+                          "FROM cities c LEFT JOIN chats h ON h.chat_id=c.chat_id "
+                          "LEFT JOIN city_profiles p ON p.chat_id=c.chat_id "
+                          "ORDER BY renown DESC,c.level DESC,buildings DESC,support DESC LIMIT 15").fetchall()
+        lines = ["🏆 <b>مجلس پادشاهی‌های نام‌آور</b>", "━━━━━━━━━━━━━━━━━━",
+                 "رتبه‌ها با آوازه، سطح پادشاهی و تلاش جمعی تعیین می‌شوند.", ""]
+        medals = ["🥇","🥈","🥉"]
+        for i,r in enumerate(rows):
+            mark = medals[i] if i < 3 else f"{i+1}."
+            lines.append(f"{mark} <b>{html.escape(r['city_name'] or r['title'])}</b>\n   🏙 سطح {r['level']} • ✨ {r['renown']:,} آوازه • 🏗 {r['buildings']} سطح بنا • 🤝 {r['support']:,} ارزش مشارکت")
+        if not rows:
+            lines.append("هنوز پادشاهی‌ای در دفتر تاریخ ثبت نشده است.")
+    elif page == "achievements":
+        unlocked = {r["achievement_key"]: r["unlocked_at"] for r in db.execute("SELECT achievement_key,unlocked_at FROM city_achievements WHERE chat_id=?", (chat_id,)).fetchall()}
+        lines = ["🏅 <b>تالار افتخارات پادشاهی</b>", "━━━━━━━━━━━━━━━━━━",
+                 "هر نشان، یادگار یک تلاش جمعی است؛ آوازه‌ی هر افتخار به نام تمام شهروندان ثبت می‌شود.", ""]
+        for key,title,desc,reward in CITY_ACHIEVEMENTS:
+            mark = "✅" if key in unlocked else "🔒"
+            lines.append(f"{mark} <b>{title}</b> — +{reward} آوازه\n   <i>{desc}</i>")
+        lines.append(f"\n✨ افتخارات گشوده‌شده: <b>{len(unlocked)}/{len(CITY_ACHIEVEMENTS)}</b>")
     else:
-        lines.append(f"\n🏛 ارتقای سطح شهر از لول {CITY_UPGRADE_LEVEL} باز می‌شود. هزینه‌ی مرحله بعد: {upgrade_cost(lvl):,} سکه از خزانه.")
-        kb = Markup([[Btn(f"🏰 ارتقای شهر ({upgrade_cost(lvl):,} سکه از خزانه)", "city_up")]])
-    return "\n".join(lines), kb
+        return city_view(chat_id,"home")
+    if newly_unlocked:
+        lines += ["", "🎊 <b>افتخار تازه در تالار شهر ثبت شد!</b>"]
+        lines += [f"{title} — +{reward} آوازه" for title,reward in newly_unlocked]
+    kb_rows.append([Btn("🔄 تازه‌سازی", f"ct:{page}"), Btn("🏰 بازگشت به قلب شهر", "ct:home")])
+    return "\n".join(lines), Markup(kb_rows)
 
 
 @command("شهر", "city")
 async def cmd_city(update, ctx, args):
-    text, kb = city_view(update.effective_chat.id)
+    chat = update.effective_chat
+    if chat.type not in ("group", "supergroup"):
+        return await update.message.reply_text("🏰 شهرسازی فقط در تالار یک گروه قابل اجراست.")
+    text, kb = city_view(chat.id)
     await update.message.reply_text(text, reply_markup=kb, parse_mode="HTML")
 
 
-@command("اهدا", "کمک شهر", args=True)
+@command("کمک شهر", "citydonate", args=True)
 async def cmd_city_donate(update, ctx, args):
     if update.effective_chat.type not in ("group", "supergroup"):
         return await update.message.reply_text("🌍 کمک به خزانه فقط در تالار گروه خودت امکان‌پذیره.")
     if len(args) < 2:
-        return await update.message.reply_text("مثال: اهدا چوب 10\nمنابع با سکه تهیه می‌شن: چوب هر واحد ۱۰۰، سنگ ۱۴۰ و آهن ۲۲۰ سکه.")
+        return await update.message.reply_text("نمونه: کمک شهر چوب 10\nچوب هر واحد ۱۰۰، سنگ ۱۴۰ و آهن ۲۲۰ سکه است.")
     key = args[0]
     amount = parse_int(args[1])
     if key not in CITY_RESOURCE_COST or amount is None or not 1 <= amount <= 10000:
@@ -2439,45 +2745,130 @@ async def cmd_city_donate(update, ctx, args):
     uid, chat_id = update.effective_user.id, update.effective_chat.id
     with tx():
         res = city_resources(chat_id)
-        treasury_level = city_building_level(chat_id, "خزانه")
-        cap = (100000 + treasury_level * 50000) if col == "coins" else (5000 + treasury_level * 2500)
+        cap = city_capacity(chat_id, col)
         if res[col] + amount > cap:
-            donated, capacity_error = False, f"گنجایش خزانه پر شده؛ ظرفیت فعلی {cap:,} واحد است. با ارتقای خزانه ظرفیت را افزایش بده."
+            donated, error = False, f"گنجایش خزانه پر شده؛ ظرفیت فعلی {cap:,} واحد است. خزانه را ارتقا بده."
         elif not spend(uid, cost):
-            donated, capacity_error = False, f"برای این کمک به {cost:,} سکه نیاز داری."
+            donated, error = False, f"برای این کمک به {cost:,} سکه نیاز داری."
         else:
-            donated, capacity_error = True, ""
+            donated, error = True, ""
             db.execute(f"UPDATE city_resources SET {col}={col}+? WHERE chat_id=?", (amount, chat_id))
             db.execute(f"INSERT INTO city_contributions(chat_id,user_id,{col},updated) VALUES(?,?,?,?) "
-                       f"ON CONFLICT(chat_id,user_id) DO UPDATE SET {col}={col}+excluded.{col}, updated=excluded.updated",
+                       f"ON CONFLICT(chat_id,user_id) DO UPDATE SET {col}={col}+excluded.{col},updated=excluded.updated",
                        (chat_id, uid, amount, time.time()))
             db.execute("INSERT INTO city_log(chat_id,user_id,action,detail,ts) VALUES(?,?,?,?,?)",
                        (chat_id, uid, "donate", f"{amount} {key} (هزینه {cost} سکه)", time.time()))
+            project_result = city_project_progress(chat_id, col, amount) if city_level(chat_id) > 0 else None
     if not donated:
-        return await update.message.reply_text("📦 " + capacity_error)
-    await update.message.reply_text(f"🌟 {amount:,} واحد {key} به خزانه‌ی شهر سپرده شد!\n💰 هزینه: {cost:,} سکه\nنامت در دفتر سازندگان شهر ثبت شد.")
+        return await update.message.reply_text("📦 " + error)
+    project = city_active_project(chat_id)
+    suffix = f"\n🧭 پیشرفت پروژه: {project['progress']:,}/{project['goal']:,}" if project and project["resource"] == col else ""
+    if project_result and project_result.get("completed"):
+        suffix = f"\n🎉 <b>پروژه‌ی {html.escape(project_result['title'])} تکمیل شد!</b>\n✨ آوازه‌ی پادشاهی +{project_result['renown']:,}"
+    await update.message.reply_text(f"🌟 <b>{amount:,} واحد {key}</b> به خزانه‌ی شهر سپرده شد!\n💰 هزینه: {cost:,} سکه\n🧱 سهم تو در ساخت آینده‌ی شهر ثبت شد.{suffix}", parse_mode="HTML")
+
+
+@command("کمک پروژه", "پروژه شهر", args=True)
+async def cmd_city_project_donate(update, ctx, args):
+    if update.effective_chat.type not in ("group", "supergroup"):
+        return await update.message.reply_text("🧭 پروژه‌های شهر فقط در گروه انجام می‌شوند.")
+    if city_level(update.effective_chat.id) <= 0:
+        return await update.message.reply_text("ابتدا شهر را تأسیس کنید؛ سپس نخستین طرح عمرانی آغاز می‌شود.")
+    if len(args) < 2:
+        return await update.message.reply_text("نمونه: کمک پروژه چوب 100")
+    project = ensure_city_project(update.effective_chat.id)
+    key, amount = args[0], parse_int(args[1])
+    if key not in CITY_RESOURCE_COST or amount is None or not 1 <= amount <= 10000:
+        return await update.message.reply_text("منبع یا مقدار نامعتبر است.")
+    col, unit_cost = CITY_RESOURCE_COST[key]
+    if col != project["resource"]:
+        return await update.message.reply_text(f"این پروژه فعلاً به {CITY_RESOURCE_LABEL[project['resource']]} نیاز دارد، نه {key}.")
+    # پروژه از مسیر کمک شهر استفاده می‌کند تا خزانه، سقف ظرفیت و دفتر مشارکت یکپارچه بمانند.
+    return await cmd_city_donate(update, ctx, [key, str(amount)])
+
+
+async def _city_admin(update, ctx):
+    chat = update.effective_chat
+    if is_admin(update.effective_user.id):
+        return True
+    try:
+        member = await ctx.bot.get_chat_member(chat.id, update.effective_user.id)
+        return getattr(member, "status", "") in ("creator", "administrator")
+    except Exception:
+        return False
+
+
+@command("نام شهر", "نام پادشاهی", args=True)
+async def cmd_city_name(update, ctx, args):
+    if update.effective_chat.type not in ("group", "supergroup"):
+        return await update.message.reply_text("این فرمان فقط در گروه قابل استفاده است.")
+    if not await _city_admin(update, ctx):
+        return await update.message.reply_text("👑 فقط مدیران گروه می‌توانند نام پادشاهی را تعیین کنند.")
+    # نام شهر تا ۴۰ نویسه پذیرفته می‌شود؛ ورودی خالی نباید به نام پیش‌فرض «بازیکن» تبدیل شود.
+    name = re.sub(r"\s+", " ", " ".join(args).strip())[:40]
+    if len(name) < 3:
+        return await update.message.reply_text("نام شهر باید دست‌کم ۳ حرف داشته باشد.")
+    ensure_city_profile(update.effective_chat.id, update.effective_user.id)
+    db.execute("UPDATE city_profiles SET name=? WHERE chat_id=?", (name, update.effective_chat.id))
+    await update.message.reply_text(f"📜 از امروز، نام این سرزمین <b>{html.escape(name)}</b> خواهد بود.", parse_mode="HTML")
+
+
+@command("شعار شهر", "شعار پادشاهی", args=True)
+async def cmd_city_motto(update, ctx, args):
+    if update.effective_chat.type not in ("group", "supergroup"):
+        return await update.message.reply_text("این فرمان فقط در گروه قابل استفاده است.")
+    if not await _city_admin(update, ctx):
+        return await update.message.reply_text("👑 فقط مدیران گروه می‌توانند شعار شهر را تغییر دهند.")
+    # شعار شهر تا ۱۰۰ نویسه پذیرفته می‌شود؛ ورودی خالی نباید به متن پیش‌فرض تبدیل شود.
+    motto = re.sub(r"\s+", " ", " ".join(args).strip())[:100]
+    if len(motto) < 5:
+        return await update.message.reply_text("شعار شهر باید حداقل ۵ حرف داشته باشد.")
+    ensure_city_profile(update.effective_chat.id, update.effective_user.id)
+    db.execute("UPDATE city_profiles SET motto=? WHERE chat_id=?", (motto, update.effective_chat.id))
+    await update.message.reply_text("✨ شعار تازه‌ی شهر در سالنامه ثبت شد.")
+
+
+@command("تخصص شهر", "تخصص پادشاهی", args=True)
+async def cmd_city_specialty(update, ctx, args):
+    if update.effective_chat.type not in ("group", "supergroup"):
+        return await update.message.reply_text("این فرمان فقط در گروه قابل استفاده است.")
+    if not await _city_admin(update, ctx):
+        return await update.message.reply_text("👑 فقط مدیران گروه می‌توانند تخصص شهر را انتخاب کنند.")
+    if city_level(update.effective_chat.id) <= 0:
+        return await update.message.reply_text("ابتدا شهر را تأسیس کنید.")
+    key = args[0] if args else ""
+    if key not in CITY_SPECIALTIES:
+        return await update.message.reply_text("تخصص‌ها:\nindustry — صنعتی: استخراج منابع بیشتر\nacademy — دانش‌محور: XP بیشتر در کار\nfortress — دژ مستحکم: آسیب بیشتر به غول گروه\ntrade — بازرگانی: کارمزد کمتر بازار\nbalanced — متعادل: بدون مزیت ویژه")
+    profile = ensure_city_profile(update.effective_chat.id, update.effective_user.id)
+    if profile["specialty"]:
+        return await update.message.reply_text("تخصص شهر قبلاً انتخاب شده و تغییر آن در این نسخه دائمی است.")
+    db.execute("UPDATE city_profiles SET specialty=? WHERE chat_id=?", (key, update.effective_chat.id))
+    label = CITY_SPECIALTIES[key][0]
+    await update.message.reply_text(f"🏛 سرنوشت شهر تعیین شد!\nاز این پس پادشاهی شما تخصص {label} دارد.\n{CITY_SPECIALTIES[key][1]}")
 
 
 @command("ارتقای ساختمان", "ساختمان", args=True)
 async def cmd_city_building(update, ctx, args):
     chat_id, uid = update.effective_chat.id, update.effective_user.id
+    if update.effective_chat.type not in ("group", "supergroup"):
+        return await update.message.reply_text("ساخت‌وساز فقط در شهر یک گروه ممکن است.")
     key = args[0] if args else ""
     if key not in CITY_BUILDINGS:
-        return await update.message.reply_text("🏗 ساختمان موردنظر رو مشخص کن. نمونه: ارتقای ساختمان آهنگری\nساختمان‌ها: " + "، ".join(CITY_BUILDINGS))
+        return await update.message.reply_text("🏗 ساختمان را مشخص کن. نمونه: ارتقای ساختمان آهنگری\nساختمان‌ها: " + "، ".join(CITY_BUILDINGS))
+    if city_level(chat_id) <= 0:
+        return await update.message.reply_text("🏰 ابتدا با ارتقای شهر، پادشاهی را تأسیس کنید.")
     if level_of(user_by_id(uid)["xp"]) < CITY_UPGRADE_LEVEL and not is_admin(uid):
-        return await update.message.reply_text(f"🔒 از لول {CITY_UPGRADE_LEVEL} به بعد می‌تونی در ساخت‌وساز شهر مشارکت کنی.")
+        return await update.message.reply_text(f"🔒 از لول {CITY_UPGRADE_LEVEL} به بعد می‌توانی در ساخت‌وساز شهر مشارکت کنی.")
     old = city_building_level(chat_id, key)
-    hall_level = city_building_level(chat_id, "تالار")
-    building_limit = min(CITY_BUILDING_MAX, max(1, city_level(chat_id) + 1 + hall_level))
+    building_limit = city_building_limit(chat_id, key)
     if old >= CITY_BUILDING_MAX:
         return await update.message.reply_text("👑 این ساختمان به اوج شکوه خودش رسیده!")
     if old >= building_limit:
-        return await update.message.reply_text(f"🔒 برای ارتقای بیشتر {CITY_BUILDINGS[key][0]}، سطح شهر یا تالار شهر رو افزایش بده. سقف فعلی این ساختمان: {building_limit}.")
-    # هزینه‌ها از خزانه‌ی مشترک پرداخت می‌شوند؛ کمک شخصی اعضا خرج شخصی نیست.
+        return await update.message.reply_text(f"🔒 سقف فعلی {CITY_BUILDINGS[key][0]} سطح {building_limit} است. سطح شهر یا تالار فرمانروایی را ارتقا بده.")
     costs = {"wood": 80 + old * 35, "stone": 60 + old * 30, "iron": 20 + old * 15, "coins": 500 + old * 500}
     with tx():
         r = city_resources(chat_id)
-        missing = [f"{label} {costs[col]-r[col]:,}" for col, label in (("wood","چوب"),("stone","سنگ"),("iron","آهن"),("coins","سکه")) if r[col] < costs[col]]
+        missing = [f"{label} {costs[col]-r[col]:,}" for col,label in (("wood","چوب"),("stone","سنگ"),("iron","آهن"),("coins","سکه")) if r[col] < costs[col]]
         if not missing:
             for col, amount in costs.items():
                 db.execute(f"UPDATE city_resources SET {col}={col}-? WHERE chat_id=?", (amount, chat_id))
@@ -2485,71 +2876,46 @@ async def cmd_city_building(update, ctx, args):
             db.execute("INSERT INTO city_log(chat_id,user_id,action,detail,ts) VALUES(?,?,?,?,?)", (chat_id,uid,"building",f"{key} به سطح {old+1} رسید",time.time()))
     if missing:
         return await update.message.reply_text("📦 منابع خزانه هنوز کافی نیست. کمبود: " + "، ".join(missing))
-    await update.message.reply_text(f"🏗✨ <b>{html.escape(CITY_BUILDINGS[key][0])}</b> به سطح {old+1} ارتقا یافت!\n\nمنابع خزانه مصرف شد و نام تو به‌عنوان سازنده‌ی این مرحله ثبت شد.\n🌟 هر کمک کوچک، آجری برای شکوه سرزمین شماست.", parse_mode="HTML")
+    await update.message.reply_text(f"🏗✨ <b>{html.escape(CITY_BUILDINGS[key][0])}</b> به سطح {old+1} ارتقا یافت!\n\nسنگی دیگر بر پیکره‌ی تمدن شما نشست. نامت در سالنامه‌ی معماران ثبت شد.\n🌟 شکوه یک شهر، حاصل دست‌های بسیار است.", parse_mode="HTML")
 
 
 @command("سازندگان شهر", "حامیان شهر", "citycontributors")
 async def cmd_city_contributors(update, ctx, args):
-    rows = db.execute("SELECT c.user_id,u.name,c.wood,c.stone,c.iron,c.coins, "
-                      "(c.wood+c.stone+c.iron+c.coins) AS total FROM city_contributions c "
-                      "LEFT JOIN users u ON u.id=c.user_id WHERE c.chat_id=? "
-                      "ORDER BY total DESC,c.updated LIMIT 10", (update.effective_chat.id,)).fetchall()
-    if not rows:
-        return await update.message.reply_text("🏗 هنوز کسی در ساخت این شهر سهمی ثبت نکرده؛ اولین معمار باش!")
-    medals = ["🥇", "🥈", "🥉"]
-    lines = ["🏗 <b>معماران و حامیان سرزمین</b>", "━━━━━━━━━━━━━━━━━━"]
-    for i, r in enumerate(rows):
-        mark = medals[i] if i < 3 else f"{i+1}."
-        lines.append(f"{mark} <b>{html.escape(r['name'] or 'قهرمان')}</b> — {r['total']:,} امتیاز مشارکت\n"
-                     f"🌲 {r['wood']:,} | 🪨 {r['stone']:,} | ⛓ {r['iron']:,} | 💰 {r['coins']:,}")
-    await update.message.reply_text("\n".join(lines), parse_mode="HTML")
+    text, kb = city_view(update.effective_chat.id, "contributors")
+    await update.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
 
 
 @command("شهرهای برتر", "رتبه شهرها", "topcities")
 async def cmd_top_cities(update, ctx, args):
-    rows = db.execute("SELECT c.chat_id,COALESCE(NULLIF(h.title,''),'سرزمین ناشناس') AS title,c.level, "
-                      "COALESCE((SELECT SUM(level) FROM city_buildings b WHERE b.chat_id=c.chat_id),0) AS buildings, "
-                      "COALESCE((SELECT SUM(wood+stone+iron+coins) FROM city_contributions d WHERE d.chat_id=c.chat_id),0) AS support "
-                      "FROM cities c LEFT JOIN chats h ON h.chat_id=c.chat_id "
-                      "ORDER BY c.level DESC,buildings DESC,support DESC LIMIT 15").fetchall()
-    if not rows:
-        return await update.message.reply_text("🏰 هنوز شهری در جدول پادشاهی‌ها ثبت نشده است.")
-    medals=["🥇","🥈","🥉"]
-    lines=["👑 <b>پادشاهی‌های نام‌آور الدوریا</b>","━━━━━━━━━━━━━━━━━━","رتبه‌بندی بر اساس سطح شهر، شکوه ساختمان‌ها و مشارکت اعضا."]
-    for i,r in enumerate(rows):
-        mark=medals[i] if i<3 else f"{i+1}."
-        lines.append(f"{mark} <b>{html.escape(r['title'])}</b>\n   🏰 سطح {r['level']} • 🏗 مجموع ساختمان‌ها {r['buildings']} • 🤝 مشارکت {r['support']:,}")
-    await update.message.reply_text("\n".join(lines),parse_mode="HTML")
+    text, kb = city_view(update.effective_chat.id, "rank")
+    await update.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
 
 
 @command("تاریخچه شهر", "دفتر شهر", "citylog")
 async def cmd_city_log(update, ctx, args):
-    rows = db.execute("SELECT l.*,u.name FROM city_log l LEFT JOIN users u ON u.id=l.user_id WHERE l.chat_id=? ORDER BY l.id DESC LIMIT 10", (update.effective_chat.id,)).fetchall()
-    if not rows:
-        return await update.message.reply_text("📜 هنوز رویدادی در دفتر شهر ثبت نشده. اولین سازنده باش!")
-    lines = ["📜 <b>دفتر زرین شهر</b>", "━━━━━━━━━━━━━━━━━━"]
-    for r in rows:
-        action = "🎁 کمک به خزانه" if r["action"] == "donate" else "🏗 ارتقای ساختمان"
-        lines.append(f"{action} — <b>{html.escape(r['name'] or 'قهرمان')}</b>\n└ {html.escape(r['detail'])}")
-    await update.message.reply_text("\n".join(lines), parse_mode="HTML")
+    text, kb = city_view(update.effective_chat.id, "history")
+    await update.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
 
 
 def upgrade_city(chat_id, uid):
     with tx():
         u = user_by_id(uid)
         if level_of(u["xp"]) < CITY_UPGRADE_LEVEL and not is_admin(uid):
-            return False, f"🔒 ارتقای شهر از لول {CITY_UPGRADE_LEVEL} باز می‌شه."
+            return False, f"🔒 ارتقای شهر از لول {CITY_UPGRADE_LEVEL} باز می‌شود."
         lvl = city_level(chat_id)
         if lvl >= MAX_CITY:
-            return False, "شهر به حداکثر سطح رسیده."
+            return False, "پادشاهی به بالاترین سطح خود رسیده است."
         cost = upgrade_cost(lvl)
         r = city_resources(chat_id)
         if r["coins"] < cost:
-            return False, f"خزانه‌ی شهر به {cost:,} سکه نیاز داره؛ موجودی فعلی {r['coins']:,} سکه است."
+            return False, f"خزانه به {cost:,} سکه نیاز دارد؛ موجودی فعلی {r['coins']:,} سکه است."
         db.execute("UPDATE city_resources SET coins=coins-? WHERE chat_id=?", (cost, chat_id))
-        db.execute("INSERT INTO cities(chat_id, level) VALUES(?, 1) ON CONFLICT(chat_id) DO UPDATE SET level=level+1", (chat_id,))
-        db.execute("INSERT INTO city_log(chat_id,user_id,action,detail,ts) VALUES(?,?,?,?,?)", (chat_id,uid,"city_level",f"شهر به سطح {lvl+1} رسید",time.time()))
-    return True, "🏰 شهر با شکوه‌تر شد! هزینه از خزانه‌ی مشترک پرداخت شد."
+        db.execute("INSERT INTO cities(chat_id,level) VALUES(?,1) ON CONFLICT(chat_id) DO UPDATE SET level=level+1", (chat_id,))
+        ensure_city_profile(chat_id, uid)
+        db.execute("INSERT INTO city_log(chat_id,user_id,action,detail,ts) VALUES(?,?,?,?,?)", (chat_id,uid,"city_level",f"پادشاهی به سطح {lvl+1} رسید",time.time()))
+        if lvl == 0:
+            ensure_city_project(chat_id)
+    return True, "👑 پرچم پادشاهی برافراشته شد! سرزمین شما وارد فصل تازه‌ای از شکوه شد."
 
 
 async def cb_city_up(update, ctx):
@@ -2560,6 +2926,17 @@ async def cb_city_up(update, ctx):
     if ok:
         text, kb = city_view(chat_id)
         await safe_edit(q, text, kb, parse_mode="HTML")
+
+
+async def cb_city(update, ctx):
+    q = update.callback_query
+    parts = (q.data or "").split(":", 1)
+    page = parts[1] if len(parts) == 2 else "home"
+    if page not in {"home","buildings","project","contributors","history","rank","achievements"}:
+        page = "home"
+    text, kb = city_view(q.message.chat_id, page)
+    await q.answer()
+    await safe_edit(q, text, kb, parse_mode="HTML")
 
 
 # ============================== دزدی ==============================
@@ -3211,9 +3588,9 @@ async def season_tick(ctx, chat_id):
         text = season_intro_text()
         if c["season_seen"] > 0 and db.execute("SELECT 1 FROM season_results WHERE season=?", (no - 1,)).fetchone():
             text = season_result_text(no - 1) + "\n\n" + text
-        db.execute("UPDATE chats SET season_seen=? WHERE chat_id=?", (no, chat_id))
         await send_event_sticker(ctx, chat_id, "season", 1.0)
         await ctx.bot.send_message(chat_id, text)
+        db.execute("UPDATE chats SET season_seen=? WHERE chat_id=?", (no, chat_id))
     except Exception as e:
         logging.warning("season_tick: %s", e)
 
@@ -3465,7 +3842,8 @@ def tradeable(key):
 def market_fee(chat_id=0):
     base = 0.02 if season_perk("shop") < 1 else MARKET_FEE
     market_level = city_building_level(chat_id, "بازار") if chat_id else 0
-    return max(0.01, base - min(0.03, market_level * 0.005))
+    specialty_discount = 0.005 if chat_id and city_level(chat_id) > 0 and ensure_city_profile(chat_id)["specialty"] == "trade" else 0
+    return max(0.01, base - min(0.03, market_level * 0.005) - specialty_discount)
 
 
 def market_sweep():
@@ -3524,7 +3902,7 @@ def market_buy(uid, lid, chat_id=0):
             return False, f"🔒 این وسیله از لول {ITEMS[key][3]} باز می‌شه."
         if qty(uid, key) > 0 or db.execute("SELECT 1 FROM market WHERE seller=? AND item=?", (uid, key)).fetchone():
             return False, "این وسیله رو قبلاً داری."
-        premium = max(0, price - ITEMS[key][2])   # مبلغِ بالاتر از قیمت فروشگاه، یعنی عملاً انتقال پول
+        premium = max(0, price - item_price(u, key))   # مبلغِ بالاتر از قیمت فعلی فروشگاه، یعنی عملاً انتقال پول
         if premium:
             cap = TRANSFER_DAILY_PER_LEVEL * level_of(u["xp"])
             db.execute("INSERT OR IGNORE INTO daily_stats(user_id, day) VALUES(?, ?)", (uid, today()))
@@ -4268,6 +4646,10 @@ def do_world_hit(u, chat_id):
         set_time(uid, "last_world")
         dmg, note = boss_damage_roll(u)
         barracks = city_building_level(chat_id, "پادگان")
+        city_profile = ensure_city_profile(chat_id) if city_level(chat_id) > 0 else None
+        if dmg and city_profile and city_profile["specialty"] == "fortress":
+            dmg = int(dmg * 1.03)
+            note = (note + " • " if note else "") + "🏰 برتری دژ +۳٪"
         if dmg and barracks:
             dmg = int(dmg * (1 + min(0.20, barracks * 0.02)))
             note = (note + " • " if note else "") + f"🛡 پادگان شهر +{min(20, barracks * 2)}٪"
@@ -4333,17 +4715,17 @@ async def world_tick(ctx, chat_id):
             return
         b = world_active()
         if b and c["world_spawn_seen"] < b["id"]:
-            db.execute("UPDATE chats SET world_spawn_seen=? WHERE chat_id=?", (b["id"], chat_id))
             text, kb = world_card(b, chat_id)
             await send_event_sticker(ctx, chat_id, "world", 1.0)
             await send_creature_photo(ctx, chat_id, b["name"], "🚨🌍 رویداد جهانی! یک غول عظیم‌الجثه به همه‌ی گروه‌ها حمله کرده!\n\n" + text,
                                       reply_markup=kb)
+            db.execute("UPDATE chats SET world_spawn_seen=? WHERE chat_id=?", (b["id"], chat_id))
         done = db.execute("SELECT * FROM world_boss WHERE status!='active' ORDER BY id DESC LIMIT 1").fetchone()
         if done and c["world_end_seen"] < done["id"]:
-            db.execute("UPDATE chats SET world_end_seen=? WHERE chat_id=?", (done["id"], chat_id))
             if now - done["t_end"] < 86400:
                 await send_event_sticker(ctx, chat_id, "worldwin" if done["status"] == "won" else "lose", 1.0)
                 await ctx.bot.send_message(chat_id, world_result_text(done, chat_id))
+            db.execute("UPDATE chats SET world_end_seen=? WHERE chat_id=?", (done["id"], chat_id))
     except Exception as e:
         logging.warning("world_tick: %s", e)
 
@@ -4374,6 +4756,9 @@ async def cmd_world_hit(update, ctx, args):
         return await update.message.reply_text(res["text"])
     await update.message.reply_text(world_hit_text(u, res, here))
     if res["kind"] == "kill":
+        done = db.execute("SELECT id FROM world_boss WHERE status='won' ORDER BY id DESC LIMIT 1").fetchone()
+        if done:
+            db.execute("UPDATE chats SET world_end_seen=MAX(world_end_seen,?) WHERE chat_id=?", (done["id"], here))
         await send_event_sticker(ctx, here, "worldwin", 1.0)
     elif "🎊🎉" in res["lvl"]:
         await send_event_sticker(ctx, here, "levelup", 1.0)
@@ -4391,6 +4776,9 @@ async def cb_world(update, ctx):
     await q.answer(f"💥 {res['dmg']:,} آسیب زدی!" if res["dmg"] else "💨 ضربه‌ت خطا رفت!")
     if res["kind"] == "kill":
         await safe_edit(q, world_hit_text(u, res, here))
+        done = db.execute("SELECT id FROM world_boss WHERE status='won' ORDER BY id DESC LIMIT 1").fetchone()
+        if done:
+            db.execute("UPDATE chats SET world_end_seen=MAX(world_end_seen,?) WHERE chat_id=?", (done["id"], here))
         return await send_event_sticker(ctx, here, "worldwin", 1.0)
     last = _boss_edit.get(("w", here))
     if last is None or time.monotonic() - last >= 4:
@@ -4794,12 +5182,18 @@ async def chest_tick(ctx, chat_id):
             return
         tier = random.choices([1, 2, 3], [70, 25, 5])[0]
         cid = db.execute("INSERT INTO chests(chat_id, ts, tier) VALUES(?,?,?)", (chat_id, now, tier)).lastrowid
+        try:
+            await send_event_sticker(ctx, chat_id, "chest", 1.0)
+            await ctx.bot.send_message(
+                chat_id, f"🎁✨ یه صندوق گنج پیدا شد!\n{CHEST_NAMES[tier]} — اولین نفری که بازش کنه برنده‌ست!\n"
+                         f"⏳ {CHEST_TTL // 60} دقیقه مهلت داری. سریع باش! 🏃",
+                reply_markup=Markup([[Btn("🗝 باز کردن صندوق", f"chest_open:{cid}")]]))
+        except Exception:
+            with tx():
+                db.execute("DELETE FROM chests WHERE id=? AND claimed_by=0", (cid,))
+                db.execute("UPDATE chats SET chest_next=? WHERE chat_id=?", (time.time() + 60, chat_id))
+            raise
         db.execute("UPDATE chats SET chest_next=? WHERE chat_id=?", (now + random.randint(*CHEST_GAP), chat_id))
-        await send_event_sticker(ctx, chat_id, "chest", 1.0)
-        await ctx.bot.send_message(
-            chat_id, f"🎁✨ یه صندوق گنج پیدا شد!\n{CHEST_NAMES[tier]} — اولین نفری که بازش کنه برنده‌ست!\n"
-                     f"⏳ {CHEST_TTL // 60} دقیقه مهلت داری. سریع باش! 🏃",
-            reply_markup=Markup([[Btn("🗝 باز کردن صندوق", f"chest_open:{cid}")]]))
     except Exception as e:
         logging.warning("chest_tick: %s", e)
 
@@ -4893,10 +5287,11 @@ async def digest_tick(ctx, chat_id):
         today = tehran_day(now)
         if not c or c["digest_off"] or c["digest_day"] >= today:
             return
-        db.execute("UPDATE chats SET digest_day=? WHERE chat_id=?", (today, chat_id))
         if now - c["added"] < 6 * 3600:   # گروهِ تازه‌اضافه‌شده؛ اول خوش‌آمدگویی
+            db.execute("UPDATE chats SET digest_day=? WHERE chat_id=?", (today, chat_id))
             return
         await ctx.bot.send_message(chat_id, digest_text(chat_id))
+        db.execute("UPDATE chats SET digest_day=? WHERE chat_id=?", (today, chat_id))
     except Exception as e:
         logging.warning("digest_tick: %s", e)
 
@@ -5118,7 +5513,6 @@ async def send_backup(bot, force=False, reason="خودکار"):
         msg = await bot.send_document(chat, document=blob, filename=name,
                                       caption=f"💾 بکاپ دیتابیس ({reason})\n👥 {n} قهرمان • {len(blob) // 1024} KB\n"
                                               "این پیام پین می‌شه؛ ربات بعد از ری‌استارت ازش خودکار بازیابی می‌کنه.")
-        _last_backup_hash = digest
         # فقط بکاپ جدید را پین کن؛ unpin_all_chat_messages پیام‌های مهم دیگر
         # چت پشتیبان را هم از حالت پین خارج می‌کند.
         try:
@@ -5126,6 +5520,7 @@ async def send_backup(bot, force=False, reason="خودکار"):
         except Exception as e:
             logging.warning("پین‌کردن بکاپ ناموفق بود (بازیابی خودکار کار نمی‌کنه): %s", e)
             return False
+        _last_backup_hash = digest
         return True
     except Exception:
         logging.exception("ارسال بکاپ تلگرامی ناموفق بود")
@@ -5144,14 +5539,17 @@ async def cmd_backup(update, ctx, args):
 
 async def restore_handler(update, ctx):
     """ادمین فایل بکاپ (.db یا .db.gz) رو با کپشن «بازیابی» می‌فرسته؛ دیتابیس جایگزین و ربات ری‌استارت می‌شه."""
+    global db
     msg, user = update.message, update.effective_user
     if not msg or not msg.document or not user or not is_admin(user.id):
         return
     if not any(w in (msg.caption or "") for w in ("بازیابی", "restore", "Restore")):
         return
+    tmp = DB_PATH + ".upload.tmp"
+    previous = DB_PATH + ".before_restore.bak"
+    closed = False
     try:
         f = await ctx.bot.get_file(msg.document.file_id)
-        tmp = DB_PATH + ".upload.tmp"
         await f.download_to_drive(tmp)
         with open(tmp, "rb") as fh:
             raw = unpack_backup(fh.read())
@@ -5159,29 +5557,50 @@ async def restore_handler(update, ctx):
             fh.write(raw)
         ok, n = validate_db_file(tmp)
         if not ok or n < 1:
-            os.remove(tmp)
             return await msg.reply_text("❌ فایل معتبر نیست (سالم نبود یا قهرمانی توش نیست). هیچ تغییری اعمال نشد.")
-        # هرگز دیتابیس فعلی را جایگزین نکن مگر اینکه بکاپ آن واقعاً ساخته
-        # و قابل‌خواندن شده باشد.
         if not backup_db():
             raise RuntimeError("ساخت بکاپ قبل از بازیابی ناموفق بود؛ دیتابیس فعلی دست‌نخورده ماند.")
         backup_ok, _backup_players = validate_db_file(DB_PATH + ".bak")
         if not backup_ok:
             raise RuntimeError("بکاپ دیتابیس فعلی معتبر نیست؛ بازیابی متوقف شد.")
-        os.replace(DB_PATH + ".bak", DB_PATH + ".before_restore.bak")
         db.close()
-        for ext in ("-wal", "-shm"):
+        closed = True
+        for suffix in ("-wal", "-shm"):
             try:
-                os.remove(DB_PATH + ext)
-            except OSError:
+                os.remove(DB_PATH + suffix)
+            except FileNotFoundError:
                 pass
+        if os.path.exists(DB_PATH):
+            os.replace(DB_PATH, previous)
         os.replace(tmp, DB_PATH)
-        await msg.reply_text(f"✅ دیتابیس بازیابی شد ({n} قهرمان). ربات در حال راه‌اندازی مجدد است...")
+        try:
+            await msg.reply_text(f"✅ دیتابیس بازیابی شد ({n} قهرمان). ربات در حال راه‌اندازی مجدد است...")
+        except Exception:
+            logging.exception("restore success message could not be sent")
         import sys
         os.execv(sys.executable, [sys.executable] + sys.argv)
     except Exception:
         logging.exception("restore failed")
-        await msg.reply_text("❌ بازیابی ناموفق بود؛ لاگ رو چک کن. (نکته: ربات‌ها فقط فایل تا ۲۰ مگابایت رو می‌تونن دانلود کنن)")
+        if closed:
+            try:
+                if not os.path.exists(DB_PATH) and os.path.exists(previous):
+                    os.replace(previous, DB_PATH)
+                db = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
+                db.row_factory = sqlite3.Row
+                db.execute("PRAGMA journal_mode=WAL")
+                db.execute("PRAGMA busy_timeout=5000")
+            except Exception:
+                logging.exception("could not reopen database after restore failure")
+        try:
+            await msg.reply_text("❌ بازیابی یا راه‌اندازی مجدد ناموفق بود؛ دیتابیس فعال دوباره باز شد و لاگ را بررسی کن.")
+        except Exception:
+            logging.exception("restore failure message could not be sent")
+    finally:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
 
 
 # ============================== مدال‌ها 🏅 ==============================
@@ -5644,8 +6063,14 @@ async def spawn_boss(ctx, chat_id, force=False):
                "VALUES(?,?,?,?,?,?,?)", (chat_id, name, emoji, hp, hp, now, now + BOSS_TTL))
     db.execute("DELETE FROM boss_damage WHERE chat_id=?", (chat_id,))
     text, kb = boss_card(chat_id)
-    await send_event_sticker(ctx, chat_id, "boss", 1.0)
-    await send_creature_photo(ctx, chat_id, name, "🚨 خطر! یک غول به گروه حمله کرده است!\n\n" + text, reply_markup=kb)
+    try:
+        await send_event_sticker(ctx, chat_id, "boss", 1.0)
+        await send_creature_photo(ctx, chat_id, name, "🚨 خطر! یک غول به گروه حمله کرده است!\n\n" + text, reply_markup=kb)
+    except Exception:
+        with tx():
+            db.execute("DELETE FROM bosses WHERE chat_id=?", (chat_id,))
+            db.execute("UPDATE chats SET boss_next=? WHERE chat_id=?", (time.time() + 60, chat_id))
+        raise
     return True
 
 
@@ -5757,6 +6182,10 @@ def do_boss_hit(u, chat_id):
             return {"kind": "alert", "text": f"⏳ {fmt_time(left)} دیگه می‌تونی حمله کنی."}
         set_time(uid, "last_hit")
         dmg, note = boss_damage_roll(u)
+        city_profile = ensure_city_profile(chat_id) if city_level(chat_id) > 0 else None
+        if dmg and city_profile and city_profile["specialty"] == "fortress":
+            dmg = int(dmg * 1.03)
+            note = (note + " • " if note else "") + "🏰 برتری دژ +۳٪"
         dmg = min(dmg, b["hp"])
         if dmg > 0:
             db.execute("INSERT INTO boss_damage(chat_id, user_id, dmg, hits) VALUES(?,?,?,1) "
@@ -6391,37 +6820,40 @@ async def cmd_guild_invite_accept(update, ctx, args):
     rid = parse_int(args[0]) if args else None
     if rid is None:
         return await update.message.reply_text("مثال: قبول دعوت 25")
-    try:
-        with tx():
-            inv = db.execute("SELECT * FROM guild_invites WHERE id=? AND invitee_id=?", (rid, uid)).fetchone()
-            if not inv or inv["status"] != "pending":
-                raise _Early(update.message.reply_text("این دعوت وجود نداره یا قبلاً بررسی شده."))
-            if inv["expires"] <= time.time():
-                db.execute("UPDATE guild_invites SET status='expired' WHERE id=?", (rid,))
-                raise _Early(update.message.reply_text("⏳ مهلت این دعوت تموم شده."))
-            if guild_of(uid):
-                raise _Early(update.message.reply_text("برای قبول دعوت باید اول از انجمن فعلی خارج بشی."))
+    early_message = None
+    inv = g = None
+    with tx():
+        inv = db.execute("SELECT * FROM guild_invites WHERE id=? AND invitee_id=?", (rid, uid)).fetchone()
+        if not inv or inv["status"] != "pending":
+            early_message = "این دعوت وجود نداره یا قبلاً بررسی شده."
+        elif inv["expires"] <= time.time():
+            db.execute("UPDATE guild_invites SET status='expired' WHERE id=?", (rid,))
+            early_message = "⏳ مهلت این دعوت تموم شده."
+        elif guild_of(uid):
+            early_message = "برای قبول دعوت باید اول از انجمن فعلی خارج بشی."
+        else:
             g = db.execute("SELECT * FROM guilds WHERE id=?", (inv["guild_id"],)).fetchone()
             if not g:
                 db.execute("UPDATE guild_invites SET status='expired' WHERE id=?", (rid,))
-                raise _Early(update.message.reply_text("این انجمن دیگه وجود نداره."))
-            if g["join_mode"] == "closed":
-                raise _Early(update.message.reply_text("🔒 دروازه‌های این انجمن بسته شده و فعلاً عضو جدید نمی‌پذیره."))
-            u = user_by_id(uid)
-            if not has_char(u) or is_banned(uid):
-                raise _Early(update.message.reply_text("برای پیوستن باید شخصیت فعال داشته باشی."))
-            if level_of(u["xp"]) < int(g["min_level"] or 1):
-                raise _Early(update.message.reply_text(
-                    f"🔒 حداقل لول این انجمن {g['min_level']} است؛ لول فعلی تو {level_of(u['xp'])} است."))
-            if guild_count(g["id"]) >= GUILD_MAX_MEMBERS:
-                raise _Early(update.message.reply_text("ظرفیت این انجمن تکمیل شده."))
-            db.execute("INSERT INTO guild_members(user_id, guild_id, role, joined) VALUES(?,?, 'member', ?)",
-                       (uid, g["id"], time.time()))
-            db.execute("UPDATE guild_invites SET status='accepted' WHERE id=?", (rid,))
-            db.execute("UPDATE guild_invites SET status='cancelled' WHERE invitee_id=? AND status='pending' AND id<>?",
-                       (uid, rid))
-    except _Early as _e:
-        return await _e.coro
+                early_message = "این انجمن دیگه وجود نداره."
+            elif g["join_mode"] == "closed":
+                early_message = "🔒 دروازه‌های این انجمن بسته شده و فعلاً عضو جدید نمی‌پذیره."
+            else:
+                u = user_by_id(uid)
+                if not has_char(u) or is_banned(uid):
+                    early_message = "برای پیوستن باید شخصیت فعال داشته باشی."
+                elif level_of(u["xp"]) < int(g["min_level"] or 1):
+                    early_message = f"🔒 حداقل لول این انجمن {g['min_level']} است؛ لول فعلی تو {level_of(u['xp'])} است."
+                elif guild_count(g["id"]) >= GUILD_MAX_MEMBERS:
+                    early_message = "ظرفیت این انجمن تکمیل شده."
+                else:
+                    db.execute("INSERT INTO guild_members(user_id, guild_id, role, joined) VALUES(?,?, 'member', ?)",
+                               (uid, g["id"], time.time()))
+                    db.execute("UPDATE guild_invites SET status='accepted' WHERE id=?", (rid,))
+                    db.execute("UPDATE guild_invites SET status='cancelled' WHERE invitee_id=? AND status='pending' AND id<>?",
+                               (uid, rid))
+    if early_message:
+        return await update.message.reply_text(early_message)
     notify(inv["inviter_id"], f"✅ {user_by_id(uid)['name']} دعوت انجمن «{g['name']}» رو قبول کرد و عضو شد.")
     await update.message.reply_text(f"🎉 به انجمن «{g['name']}» پیوستی!")
 
@@ -6748,7 +7180,7 @@ async def cmd_kick(update, ctx, args):
 
 # ============================== پاداش چت ==============================
 def chat_reward(user_id, text):
-    if len(text) < 5:
+    if len((text or "").strip()) < 5:
         return
     now, day = time.time(), today()
     with tx():
@@ -7631,6 +8063,8 @@ async def maybe_race_nudge(update, ctx):
         last = _race_nag.get(uid)
         if last is not None and time.time() - last < 6 * 3600:
             return
+        if len(_race_nag) > 5000:
+            _race_nag.clear()
         _race_nag[uid] = time.time()
         await update.message.reply_text("🧬 نژاد هنوز انتخاب نشده! هر نژاد مزیت مخصوص خودش رو داره.\nانتخاب کن:",
                                         reply_markup=race_pick_kb(uid))
@@ -7667,7 +8101,8 @@ def _hero_rank(u, col):
     assert col in ("xp", "fame")
     expr = "(prestige*10000000+xp)" if col == "xp" else "fame"
     val = u["prestige"] * 10000000 + u["xp"] if col == "xp" else u["fame"]
-    return db.execute(f"SELECT COUNT(*)+1 FROM users WHERE cls<>'' AND ({expr}>? OR ({expr}=? AND id<?))",
+    return db.execute(f"SELECT COUNT(*)+1 FROM users WHERE cls<>'' AND id NOT IN (SELECT user_id FROM banned) "
+                      f"AND ({expr}>? OR ({expr}=? AND id<?))",
                       (val, val, u["id"])).fetchone()[0]
 
 
@@ -7821,6 +8256,7 @@ def status_view(viewer, target_id, page, bot_username):
 
 @command("وضعیت قهرمان", "status", "پروفایل", "profile")
 async def cmd_status(update, ctx, args):
+    """نمایش وضعیت خود بازیکن یا بازیکنِ پیامِ ریپلای‌شده؛ عکس متعلق به هدف پروفایل است."""
     msg = update.message
     rt = msg.reply_to_message
     me = get_user(update.effective_user)
@@ -7830,8 +8266,25 @@ async def cmd_status(update, ctx, args):
             return await msg.reply_text("این بازیکن هنوز قهرمانی نساخته.")
     else:
         u = me
+
     await send_event_sticker(ctx, update.effective_chat.id, "profile", 0.6)
     text, kb = status_view(me["id"], u["id"], 1, ctx.bot.username)
+
+    # عکس پروفایل را از حسابِ هدف می‌گیریم، نه از فرستنده‌ی دستور.
+    # ممکن است تلگرام برای این کاربر عکسی در دسترس ربات نگذارد؛ در آن حالت متن عادی می‌فرستیم.
+    # سقف کپشن تلگرام بر مبنای واحدهای UTF-16 است، نه تعداد code pointهای پایتون.
+    if len(text.encode("utf-16-le")) // 2 <= 1024:
+        try:
+            photos = await ctx.bot.get_user_profile_photos(user_id=int(u["id"]), limit=1)
+            if photos and photos.total_count and photos.photos:
+                photo_id = photos.photos[0][-1].file_id
+                await msg.reply_photo(
+                    photo=photo_id, caption=text, parse_mode="HTML", reply_markup=kb
+                )
+                return
+        except Exception:
+            logging.exception("profile photo lookup/send failed for user_id=%s", u["id"])
+
     await msg.reply_text(text, parse_mode="HTML", reply_markup=kb)
 
 
@@ -7849,6 +8302,12 @@ async def cb_status(update, ctx):
         db.execute("UPDATE users SET guide_seen=guide_seen|2 WHERE id=?", (viewer,))
     text, kb = status_view(viewer, target, page, ctx.bot.username)
     await q.answer()
+    # کپشن عکس حداکثر ۱۰۲۴ واحد UTF-16 دارد؛ صفحه‌ی دوم ممکن است از این سقف عبور کند.
+    # در این حالت کپشن عکس را به پیام راهنما تبدیل می‌کنیم و صفحه‌ی کامل را در پیام متنی می‌فرستیم.
+    caption_units = len(text.encode("utf-16-le")) // 2
+    if getattr(q.message, "photo", None) and caption_units > 1024:
+        await safe_edit(q, "📜 ادامه‌ی وضعیت قهرمان در پیام بعدی نمایش داده شده است.", None)
+        return await q.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
     await safe_edit(q, text, kb, parse_mode="HTML")
 
 
@@ -8467,7 +8926,7 @@ async def cmd_war(update, ctx, args):
     await update.message.reply_text(war_text(u["id"]), parse_mode="HTML")
 
 
-@command("اهدا", "donate", args=True)
+@command("donate", args=True)
 async def cmd_donate(update, ctx, args):
     u = get_user(update.effective_user)
     amount = parse_int(args[0]) if args else None
@@ -8485,16 +8944,28 @@ async def cmd_donate(update, ctx, args):
         return await update.message.reply_text(
             f"🛡 سقف اهدای هفتگی هر بازیکن {WAR_DONATE_CAP:,} سکه‌ست.\n"
             f"این هفته {donated:,} سکه اهدا کردی و {remaining:,} سکه دیگه می‌تونی اهدا کنی.")
+    insufficient = False
     with tx():
         if not spend(u["id"], amount):
-            return await update.message.reply_text("💸 سکه‌ات کافی نیست.")
-        pts = amount // WAR_DONATE_UNIT
-        war_add(u["id"], pts)
-        db.execute("UPDATE guild_war_member SET donated=donated+? WHERE week=? AND user_id=?",
-                   (amount, w, u["id"]))
+            insufficient = True
+        else:
+            pts = amount // WAR_DONATE_UNIT
+            war_add(u["id"], pts)
+            db.execute("UPDATE guild_war_member SET donated=donated+? WHERE week=? AND user_id=?",
+                       (amount, w, u["id"]))
+    if insufficient:
+        return await update.message.reply_text("💸 سکه‌ات کافی نیست.")
     await update.message.reply_text(
         f"🏰 {amount:,} سکه به خزانه‌ی جنگ انجمنت اهدا کردی!\n✨ +{pts} امتیاز برای انجمن.\n"
         f"💰 سقف باقی‌مانده‌ی اهدای این هفته: {remaining - amount:,} سکه. بنویس «جنگ انجمن».")
+
+
+@command("اهدا", args=True)
+async def cmd_donate_dispatch(update, ctx, args):
+    """«اهدا سنگ ۱۰» برای شهر و «اهدا ۱۰۰۰» برای جنگ انجمن؛ بدون تداخل دستورها."""
+    if len(args) >= 2 and args[0] in CITY_RESOURCE_COST:
+        return await cmd_city_donate(update, ctx, args)
+    return await cmd_donate(update, ctx, args)
 
 
 # ============================== v12: ویترین (لقب، قاب کارت، تغییر نام) ==============================
@@ -8674,10 +9145,13 @@ async def cmd_rename(update, ctx, args):
         return await update.message.reply_text("❌ اسم باید ۲ تا ۱۶ حرف (فارسی/انگلیسی/عدد) باشه.")
     if new == u["name"]:
         return await update.message.reply_text("این همون اسم فعلیته 😅")
-    with tx():
-        if not spend(u["id"], RENAME_COST):
-            return await update.message.reply_text(f"💸 برای تغییر نام {RENAME_COST:,} سکه لازمه.")
-        db.execute("UPDATE users SET name=? WHERE id=?", (new, u["id"]))
+    try:
+        with tx():
+            if not spend(u["id"], RENAME_COST):
+                raise _Early(update.message.reply_text(f"💸 برای تغییر نام {RENAME_COST:,} سکه لازمه."))
+            db.execute("UPDATE users SET name=? WHERE id=?", (new, u["id"]))
+    except _Early as _e:
+        return await _e.coro
     await update.message.reply_text(f"✅ از این به بعد اسمت «{new}» هست! (−{RENAME_COST:,} سکه)")
 
 
@@ -8698,7 +9172,7 @@ GUIDE_TOPICS = [("classes", "⚔️ کلاس‌ها و مهارت"), ("races", "
                 ("gear", "🎒 تجهیزات و آهنگری"), ("shop", "🛒 فروشگاه و کمیابی"), ("adv", "🗺 ماجراجویی"),
                 ("dungeon", "🕳 سرداب"), ("pets", "🐾 همراه‌ها"), ("arena", "🏟 آرنا"),
                 ("guild", "🏰 انجمن و جنگ"), ("fame", "🌠 شهرت و فصل"), ("events", "🎪 رویدادها"),
-                ("abyss", "🌌 پرتگاه و آثار جاودان"), ("vitrine", "🛍 ویترین"), ("eco", "💰 اقتصاد"),
+                ("abyss", "🌌 پرتگاه و آثار جاودان"), ("city", "🏰 شهرسازی و پادشاهی"), ("vitrine", "🛍 ویترین"), ("eco", "💰 اقتصاد"),
                 ("fight", "👹 غول، دوئل و دزدی")]
 _GL = "━━━━━━━━━━━━━━"
 
@@ -8761,6 +9235,23 @@ def guide_text(topic):
                 "فرمان‌ها: «پرتگاه»، «استخراج»، «حمله پرتگاه»، «کیسه پرتگاه»، «ابزار پرتگاه»، «تعمیر کلنگ»، «اهدای پرتگاه»، «آثار جاودان» و «تاریخچه آثار».\n"
                 "برای کمک به شهر گروه، سنگ یا آهن را با «اهدای پرتگاه سنگ ۲۰» به خزانه منتقل کن.\n"
                 "<i>توجه: محدودیت جهانی آثار در محدوده‌ی همان دیتابیس مشترک بازی اعمال می‌شود.</i>")
+    if topic == "city":
+        buildings = "\n".join(f"   {label} — {desc}" for label, desc in CITY_BUILDINGS.values())
+        specialties = "\n".join(f"   {key} — {value[0]}: {value[1]}" for key,value in CITY_SPECIALTIES.items())
+        return (f"🏰 <b>شهرسازی و پادشاهی</b>\n{_GL}\nهر گروه می‌تواند سرزمین خودش را بسازد؛ خزانه‌ی مشترک، ساختمان‌ها، پروژه‌های عمرانی و آوازه‌ی شهر با همکاری اعضا رشد می‌کنند.\n\n"
+                "<b>فرمان‌های اصلی:</b>\n"
+                "• «شهر» — ورود به تالار پادشاهی و دیدن صفحه‌های شهر\n"
+                "• «کمک شهر چوب ۱۰» — کمک به خزانه\n"
+                "• «کمک پروژه چوب ۱۰۰» — پیشبرد طرح عمرانی جاری\n"
+                "• «ارتقای ساختمان آهنگری» — ساخت‌وساز با منابع خزانه\n"
+                "• «نام شهر نام تازه» و «شعار شهر متن شعار» — ویژه‌ی مدیران گروه\n"
+                "• «تخصص شهر industry» — انتخاب گرایش دائمی شهر توسط مدیر گروه\n\n"
+                "<b>مناطق و بناها:</b>\n" + buildings + "\n\n"
+                "<b>گرایش‌های پادشاهی:</b>\n" + specialties + "\n\n"
+                "🧭 <b>طرح‌های عمرانی:</b> اعضا با اهدای منبع موردنیاز، پروژه‌ی فعال را پیش می‌برند. با تکمیل هر طرح، آوازه‌ی پادشاهی افزایش می‌یابد و پروژه‌ی بعدی آغاز می‌شود.\n"
+                "🏅 <b>افتخارات:</b> با ساخت بناها، تکمیل پروژه‌ها و رشد شهر، نشان‌های ویژه باز می‌شوند و آوازه‌ی پادشاهی را بالا می‌برند.\n"
+                "🏆 <b>رقابت:</b> آوازه، سطح شهر، بناها و مشارکت اعضا در شناخته‌شدن پادشاهی نقش دارند.\n"
+                "<i>شکوه یک شهر را یک نفر نمی‌سازد؛ نامش با تلاش همه‌ی شهروندان جاودانه می‌شود.</i>")
     if topic == "pets":
         return (f"🐾 <b>همراه‌ها</b>\n{_GL}\nاز تخم‌ها همراه به دنیا میاد (از فروشگاه یا رویدادها). همراه رو غذا بده و باهاش بازی کن تا رشد کنه؛ "
                 "هر گونه بونوس مخصوص خودش رو داره (XP، سکه، شانس، دفاع...). همراه‌ها می‌تونن به سفر برن و غنیمت بیارن.\n\n"
@@ -8888,6 +9379,7 @@ async def cmd_help(update, ctx, args):
         "🔥 <b>شروع قدرتمند</b>\nسرآغاز • کار • پوینت • جایزه\n\n"
         "🗺 <b>ماجراجویی</b>\nماجراجویی • اکتشاف • سرداب • جاده • پرتگاه\n\n"
         "⚔️ <b>نبرد و رقابت</b>\nآرنا • دوئل • غول • حمله • حمله پرتگاه • جنگ انجمن\n\n"
+        "🏰 <b>پادشاهی</b>\nشهر • کمک شهر • کمک پروژه • ارتقای ساختمان • شهرهای برتر\n\n"
         "🛒 <b>رشد و ثروت</b>\nفروشگاه • کوله • آهنگری • بانک • بازار • ویترین\n\n"
         "🐾 <b>همراه و شانس</b>\nهمراه • تخم‌ها • چرخ • فال\n\n"
         "👤 <b>هویت</b>\nوضعیت قهرمان • نژاد • مهارت • کد قهرمان • تولد دوباره\n\n"
@@ -9212,7 +9704,7 @@ async def cmd_abyss_attack(update, ctx, args):
                 max_hp = base_hp + floor * level_of(u["xp"]) * 45
                 db.execute("INSERT INTO abyss_boss_state(user_id,floor,hp,max_hp,created) VALUES(?,?,?,?,?)", (uid,floor,max_hp,max_hp,now))
                 state = db.execute("SELECT * FROM abyss_boss_state WHERE user_id=? AND floor=?", (uid,floor)).fetchone()
-            left = max(0, ABYSS_HIT_COOLDOWN - (now - a["last_mine"]))
+            left = max(0, ABYSS_HIT_COOLDOWN - (now - a["last_hit"]))
             if left:
                 error = f"⏳ برای جمع‌کردن نیرو {fmt_time(left)} صبر کن."
             elif a["energy"] <= 0:
@@ -9256,7 +9748,7 @@ async def cmd_abyss_attack(update, ctx, args):
                 elif floor == 50 and phase == 2 and hp <= state["max_hp"] * .33:
                     next_phase = 3
                     mechanic = "🌌 فاز نهایی! امپراتور با قلب پرتگاه یکی شد؛ آخرین ایستادگی را آغاز کن."
-                db.execute("UPDATE abyss_players SET energy=energy-1,last_mine=? WHERE user_id=?", (now,uid))
+                db.execute("UPDATE abyss_players SET energy=energy-1,last_hit=? WHERE user_id=?", (now,uid))
                 if hp:
                     db.execute("UPDATE abyss_boss_state SET hp=?,phase=?,hits=? WHERE user_id=? AND floor=?", (hp,next_phase,hits,uid,floor))
                 else:
@@ -9300,16 +9792,27 @@ async def cmd_abyss_donate(update, ctx, args):
         return await update.message.reply_text("❌ مقدار باید یک عدد مثبت یا «همه» باشد.")
     if amount > bag[resource]:
         return await update.message.reply_text(f"🎒 فقط {bag[resource]:,} واحد {args[0]} در کیسه‌ات داری.")
+    capacity_error = None
     with tx():
-        db.execute(f"UPDATE abyss_bag SET {resource}={resource}-? WHERE user_id=?", (amount,uid))
-        city_resources(chat_id)
-        db.execute(f"UPDATE city_resources SET {resource}={resource}+? WHERE chat_id=?", (amount,chat_id))
-        db.execute(f"INSERT INTO city_contributions(chat_id,user_id,{resource},updated) VALUES(?,?,?,?) "
-                   f"ON CONFLICT(chat_id,user_id) DO UPDATE SET {resource}={resource}+excluded.{resource},updated=excluded.updated",
-                   (chat_id,uid,amount,time.time()))
-        db.execute("INSERT INTO city_log(chat_id,user_id,action,detail,ts) VALUES(?,?,?,?,?)",
-                   (chat_id,uid,"اهدای پرتگاه",f"{amount} واحد {args[0]}",time.time()))
-    await update.message.reply_text(f"🏰 <b>هدیه‌ای از دل پرتگاه به شهر رسید!</b>\n{args[0]}: +{amount:,}\nاین منابع به خزانه‌ی شهر گروه اضافه شد.\n🌟 سپاس از سهم تو در آبادانی شهر.", parse_mode="HTML")
+        treasury = city_resources(chat_id)
+        cap = city_capacity(chat_id, resource)
+        if treasury[resource] + amount > cap:
+            capacity_error = f"گنجایش خزانه پر شده؛ ظرفیت فعلی {cap:,} واحد است. با ارتقای خزانه ظرفیت را افزایش بده."
+        else:
+            db.execute(f"UPDATE abyss_bag SET {resource}={resource}-? WHERE user_id=?", (amount,uid))
+            db.execute(f"UPDATE city_resources SET {resource}={resource}+? WHERE chat_id=?", (amount,chat_id))
+            db.execute(f"INSERT INTO city_contributions(chat_id,user_id,{resource},updated) VALUES(?,?,?,?) "
+                       f"ON CONFLICT(chat_id,user_id) DO UPDATE SET {resource}={resource}+excluded.{resource},updated=excluded.updated",
+                       (chat_id,uid,amount,time.time()))
+            db.execute("INSERT INTO city_log(chat_id,user_id,action,detail,ts) VALUES(?,?,?,?,?)",
+                       (chat_id,uid,"اهدای پرتگاه",f"{amount} واحد {args[0]}",time.time()))
+            project_result = city_project_progress(chat_id, resource, amount)
+    if capacity_error:
+        return await update.message.reply_text("📦 " + capacity_error)
+    project_note = ""
+    if project_result and project_result.get("completed"):
+        project_note = f"\n🎉 پروژه‌ی {html.escape(project_result['title'])} تکمیل شد! +{project_result['renown']} آوازه"
+    await update.message.reply_text(f"🏰 <b>هدیه‌ای از دل پرتگاه به شهر رسید!</b>\n{args[0]}: +{amount:,}\nاین منابع به خزانه‌ی شهر گروه اضافه شد.\n🌟 سپاس از سهم تو در آبادانی شهر.{project_note}", parse_mode="HTML")
 
 
 @command("ابزار پرتگاه", "abyss tool")
@@ -9358,7 +9861,7 @@ async def cmd_artifact_history(update, ctx, args):
 # ============================== اجرا ==============================
 CALLBACKS = {
     "shop": cb_shop, "buy": cb_buy, "equip": cb_inventory, "sell": cb_inventory,
-    "inv": cb_inventory, "city_up": cb_city_up, "duel": cb_duel, "dg": cb_dungeon,
+    "inv": cb_inventory, "city_up": cb_city_up, "ct": cb_city, "duel": cb_duel, "dg": cb_dungeon,
     "friend_accept": cb_friend, "friend_reject": cb_friend,
     "marry_yes": cb_marry, "marry_no": cb_marry,
     "divorce_yes": cb_divorce, "divorce_no": cb_divorce,
