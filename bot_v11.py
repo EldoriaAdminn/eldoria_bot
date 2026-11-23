@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-ELDORIA: RISE OF KINGDOMS – نسخه‌ی توسعه‌یافته (v13.0 — THE ABYSS / CREATURE ART)
+ELDORIA: RISE OF KINGDOMS – نسخه‌ی توسعه‌یافته (v14.0 — ABYSS EXTREME / ADVENTURE STORY / ULTRA LOOT)
 
 متغیرهای محیطی:
   BOT_TOKEN        توکن ربات (اجباری)
@@ -276,7 +276,8 @@ ITEM_RARITY = {}    # کلید -> 🟦 نادر / 🟪 حماسی / 🟧 افس�
 
 
 RARITY = {1: ("⚪", "Common", "معمولی"), 2: ("🟩", "Uncommon", "غیرمعمول"), 3: ("🟦", "Rare", "کمیاب"),
-          4: ("🟪", "Epic", "حماسی"), 5: ("🟧", "Legendary", "افسانه‌ای")}
+          4: ("🟪", "Epic", "حماسی"), 5: ("🟧", "Legendary", "افسانه‌ای"),
+          6: ("🟥", "Mythic", "اسطوره‌ای"), 7: ("🌈", "Ultra Rare", "فوق‌کمیاب")}
 TIER_OF = {v[0]: k for k, v in RARITY.items()}
 
 
@@ -375,6 +376,67 @@ for _k, _v in ITEMS.items():
 ITEM_RARITY.update({"lock": "⚪", "potion": "⚪", "lock2": "🟩", "potion2": "🟩",
                     "egg1": "⚪", "egg2": "🟦", "egg3": "🟪"})
 FOUND_SELL_RATIO = 0.02   # فروش آیتم‌های پیداشده از غنیمت (جلوگیری از تورم)
+
+# ---------- v14: آیتم‌های Mythic و Ultra Rare (غیرقابل‌خرید و غیرقابل‌معامله؛ فقط از باس/صندوق افسانه‌ای/مخفی‌ها) ----------
+# سقف قدرت عمداً فقط کمی بالاتر از بهترین تجهیزات فعلی است تا اقتصاد و تعادل بازی نشکند:
+#   سلاح ≤ ۳۶ (فعلی ۳۰) • زره ≤ ۵۰ (فعلی ۴۴) • طلسم ≤ ۵۵ (فعلی ۵۰) • ابزار ≤ ۵۸ (فعلی ۵۵)
+ULTRA_CAPS = {"weapon": 36, "armor": 50, "charm": 55, "tool": 58}
+ULTRA_ITEMS = []          # کلیدهای تمام آیتم‌های جدید (برای تست و پول‌ساز نبودن)
+ULTRA_TIERS = {6, 7}
+ABYSS_SIGNATURE = {10: "abs10", 20: "abs20", 30: "abs30", 40: "abs40", 50: "abs50"}   # جایزه‌ی تضمینی بار اول
+ABYSS_MYTHIC = {10: "abm10", 20: "abm20", 30: "abm30", 40: "abm40", 50: "abm50"}      # شانسی (نبرد مجدد)
+ZONE_ULTRA = {1: "zu1", 2: "zu2", 3: "zu3", 4: "zu4", 5: "zu5", 6: "zu6"}
+CLASS_ULTRA = {"warrior": "cu_war", "mage": "cu_mag", "hunter": "cu_hun", "ninja": "cu_nin", "alchemist": "cu_alc"}
+GENERIC_ULTRA = ["gu1", "gu2", "gu3"]
+
+
+def _ultra(key, name, cat, lvl, power, tier, lore, req=None, price=None):
+    desc = {"tool": f"+{power} سکه در هر کار", "weapon": f"{power}٪ شانس پیروزی بیشتر",
+            "armor": f"{power}٪ کاهش خسارت", "charm": f"{power}٪ جایزه بیشتر"}[cat]
+    assert power <= ULTRA_CAPS[cat], f"{key}: قدرت بیش از سقف تعادل"
+    ITEMS[key] = (name, cat, price or power * 8000, lvl, power, f"{desc} — {lore}")
+    ITEM_RARITY[key] = RARITY[tier][0]
+    if req:
+        ITEM_REQ[key] = req
+    HIDDEN_ITEMS.add(key)
+    ULTRA_ITEMS.append(key)
+
+
+# امضای باس‌های پرتگاه (جایزه‌ی تضمینی نخستین شکست)
+_ultra("abs10", "🪨 گرز سنگ‌خوار", "weapon", 9, 24, 4, "امضای نگهبان طبقه‌ی ۱۰")
+_ultra("abs20", "⚙️ زره‌ی پادشاه آهنین", "armor", 14, 40, 4, "امضای نگهبان طبقه‌ی ۲۰")
+_ultra("abs30", "🌑 شنل سایه‌بلع", "charm", 19, 42, 4, "امضای نگهبان طبقه‌ی ۳۰")
+_ultra("abs40", "🐉 چنگال اژدهای تباهی", "weapon", 24, 33, 5, "امضای نگهبان طبقه‌ی ۴۰")
+_ultra("abs50", "👑 تاج امپراتور پرتگاه", "charm", 29, 52, 5, "امضای نگهبان طبقه‌ی ۵۰")
+# نسخه‌ی اسطوره‌ای باس‌ها (فقط شانسی، از نبرد مجدد نگهبان‌ها)
+_ultra("abm10", "💠 قلب کوه‌شکن", "tool", 9, 58, 6, "تکه‌ای از قلبِ سنگ‌خوار؛ هر ضربه‌ی کلنگ را سنگین‌تر می‌کند")
+_ultra("abm20", "🔱 نیزه‌ی ذوب‌شده", "weapon", 14, 34, 6, "آهنِ مذاب هنوز در رگ‌هایش می‌جوشد")
+_ultra("abm30", "🕳 ردای بلعنده", "armor", 19, 48, 6, "هر ضربه در تاریکی‌اش گم می‌شود")
+_ultra("abm40", "🔥 فلس تباهی", "armor", 24, 50, 6, "فلسی که آتشِ اژدها هم نتوانست ذوبش کند")
+_ultra("abm50", "💔 قلب پرتگاه", "charm", 29, 55, 7, "قلبِ تپنده‌ی خودِ پرتگاه — شاید تنها یکی از آن‌ها در این سرزمین باشد")
+# اسلحه‌ی منحصربه‌فرد هر کلاس (فقط همان کلاس می‌تواند استفاده کند)
+_ultra("cu_war", "🌞 شمشیر خورشیدشکاف", "weapon", 22, 36, 7, "شمشیری که روزی آسمان را شکافت", ("cls", "warrior"))
+_ultra("cu_mag", "🌠 عصای ستاره‌ی مرگ", "weapon", 22, 36, 7, "ستاره‌ای که در سینه‌اش خاموش نمی‌شود", ("cls", "mage"))
+_ultra("cu_hun", "🏹 کمان بادهای فراموش", "weapon", 22, 36, 7, "تیرهایش پیش از رها شدن به هدف می‌رسند", ("cls", "hunter"))
+_ultra("cu_nin", "🌘 تیغ کسوف", "weapon", 22, 36, 7, "تیغی که سایه را هم می‌برد", ("cls", "ninja"))
+_ultra("cu_alc", "🧫 اکسیر ناب پایان", "weapon", 22, 36, 7, "آخرین قطره‌ی یک آزمایشِ ممنوعه", ("cls", "alchemist"))
+# غنیمت مخفی مناطق ماجراجویی
+_ultra("zu1", "🌳 تاج قلب جنگل", "charm", 2, 24, 6, "درختان کهن آن را فقط به مسافرِ شایسته می‌بخشند")
+_ultra("zu2", "💎 سپر قلب بلور", "armor", 5, 32, 6, "هزار انعکاس نور در آن زندانی است")
+_ultra("zu3", "🐍 نیش ملکه‌ی مرداب", "weapon", 9, 24, 6, "زهرش هنوز تازه است")
+_ultra("zu4", "🏔 زره‌ی استخوان اژدها", "armor", 13, 42, 6, "از استخوانِ اژدهایی که هرگز نمرد")
+_ultra("zu5", "🏜 عصای سراب", "tool", 18, 50, 6, "راه را به گنج‌های دفن‌شده نشان می‌دهد")
+_ultra("zu6", "🌌 نگین شب‌ابدی", "charm", 24, 55, 7, "ستاره‌ای که در آسمان ویرانه‌ها نمی‌درخشید")
+# غنیمت‌های افسانه‌ای عمومی
+_ultra("gu1", "👁 نشان فرمانروای گمشده", "charm", 20, 52, 7, "نشانِ پادشاهی که نامش از تاریخ پاک شد")
+_ultra("gu2", "🌌 زره‌ی کهکشان‌ساز", "armor", 20, 50, 7, "از غبارِ ستارگانی که مرده‌اند")
+_ultra("gu3", "⚡ تیغ آخرالزمان", "weapon", 20, 35, 7, "هر ضربه‌اش پایانِ یک افسانه است")
+ULTRA_LORE_LINES = [
+    "✨ زمان برای لحظه‌ای ایستاد... چیزی از دوران‌های فراموش‌شده در دستانت می‌درخشید.",
+    "🌌 افسانه‌ها درست می‌گفتند؛ این گنج واقعی بود و حالا تنها مال توست.",
+    "👁 حتی تاریکی هم کنار رفت تا این غنیمت را ببینی.",
+    "🔥 دستانت می‌لرزد؛ کمتر کسی در این سرزمین چنین چیزی دیده است.",
+]
 
 # ---------- نژادها ----------
 # کلید: (ایموجی، نام، نام انگلیسی، مزیت، محدودیت، modifierها)
@@ -884,6 +946,71 @@ class _Early(Exception):
     """برای خروج زودهنگام از tx(): کوروتین پاسخ رو بعد از بستن تراکنش await می‌کنیم."""
     def __init__(self, coro):
         self.coro = coro
+
+
+# ============================== v14: Migration امن (فقط افزایشی) ==============================
+V14_SCHEMA_VERSION = 14
+V14_DDL = (
+    "CREATE TABLE IF NOT EXISTS v14_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS v14_abyss_fight(user_id INTEGER PRIMARY KEY, floor INTEGER NOT NULL, kind TEXT NOT NULL, "
+    "turn INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS v14_pity(user_id INTEGER NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, "
+    "PRIMARY KEY(user_id, kind))",
+    "CREATE TABLE IF NOT EXISTS v14_quests(user_id INTEGER NOT NULL, quest TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0, "
+    "done INTEGER NOT NULL DEFAULT 0, ts REAL NOT NULL DEFAULT 0, PRIMARY KEY(user_id, quest))",
+    "CREATE TABLE IF NOT EXISTS v14_reward_log(user_id INTEGER NOT NULL, token TEXT NOT NULL, ts REAL NOT NULL, "
+    "PRIMARY KEY(user_id, token))",
+    "CREATE TABLE IF NOT EXISTS v14_abyss_daily(user_id INTEGER NOT NULL, day TEXT NOT NULL, "
+    "rematches INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))",
+    "CREATE TABLE IF NOT EXISTS v14_ultra_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, "
+    "item TEXT NOT NULL, source TEXT NOT NULL, forced INTEGER NOT NULL DEFAULT 0, ts REAL NOT NULL)",
+)
+
+
+def v14_permanent_backup():
+    """قبل از اولین اجرای v14 یک نسخه‌ی دائمی و تاریخ‌دار از دیتابیس می‌گیرد؛ این فایل هیچ‌وقت بازنویسی نمی‌شود.
+    (فایل .pre_migration.bak در هر بوت بازنویسی می‌شود، پس به‌تنهایی برای برگشت کافی نیست.)"""
+    if DB_PATH == ":memory:" or not os.path.isfile(DB_PATH) or os.path.getsize(DB_PATH) == 0:
+        return None
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='v14_meta'").fetchone():
+        return None          # قبلاً مهاجرت شده؛ بکاپ دائمی همان موقع ساخته شده
+    if not db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+        return None          # دیتابیس خالی؛ چیزی برای نگه‌داشتن نیست
+    dst_path = f"{DB_PATH}.pre_v14_{time.strftime('%Y%m%d_%H%M%S')}.bak"
+    dst = None
+    try:
+        dst = sqlite3.connect(dst_path)
+        with dst:
+            db.backup(dst)
+        dst.close()
+        dst = None
+        logging.info("v14: permanent pre-upgrade backup created: %s", dst_path)
+        return dst_path
+    except Exception as exc:
+        raise RuntimeError("بکاپ دائمی قبل از ارتقای v14 ساخته نشد؛ برای حفظ اطلاعات بازیکنان ربات اجرا نشد.") from exc
+    finally:
+        if dst is not None:
+            dst.close()
+
+
+def v14_migrate():
+    """همه‌ی تغییرات دیتابیس v14 داخل یک تراکنش: یا کامل اعمال می‌شود یا هیچ. هیچ جدول/ستون قبلی حذف یا تغییر نمی‌کند."""
+    backup = v14_permanent_backup()
+    with tx():
+        for ddl in V14_DDL:
+            db.execute(ddl)
+        ensure_columns("abyss_players", {"ab_kills": _INT0, "ab_deaths": _INT0, "ab_rematch": _INT0, "ab_flee": _INT0})
+        db.execute("INSERT OR REPLACE INTO v14_meta(k,v) VALUES('schema',?)", (str(V14_SCHEMA_VERSION),))
+    try:
+        ok = db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    except sqlite3.Error:
+        ok = False
+    if not ok:
+        logging.error("v14: PRAGMA integrity_check ناموفق بود؛ از بکاپ pre_v14 استفاده کن.")
+    return backup
+
+
+v14_migrate()
 
 
 _CODE_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # بدون حروف/ارقام قابل‌اشتباه
@@ -1453,6 +1580,20 @@ def flooding(uid):
     return False
 
 
+_member_nag = {}
+
+
+def _member_nag_ok(uid, secs=300):
+    """پیام «عضو شو» حداکثر هر ۵ دقیقه یک بار برای هر نفر."""
+    t = time.monotonic()
+    if t - _member_nag.get(uid, -1e9) < secs:
+        return False
+    if len(_member_nag) > 5000:
+        _member_nag.clear()
+    _member_nag[uid] = t
+    return True
+
+
 async def nag_create(update, ctx, force=False):
     uid, t = update.effective_user.id, time.monotonic()
     if not force and t - _nag.get(uid, -1e9) < 60:
@@ -1530,14 +1671,37 @@ async def router(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if is_banned(user.id) and not is_admin(user.id):
         return
     parsed = parse_command(msg.text, ctx.bot.username)
-    if parsed and flooding(user.id):      # اسپم دستور قبل از هر کار سنگین (API عضویت، تیک‌ها) قطع می‌شه
+    gated = bool(not is_admin(user.id) and (REQUIRED_CHANNEL or REQUIRED_GROUP))
+    if not parsed:
+        # پیام عادی: ربات هیچ جوابی نمی‌ده. فقط بازیکنِ عضو پاداش چت می‌گیره و تیک‌ها رو می‌چرخونه.
+        if not has_char(user_by_id(user.id)):
+            return
+        if gated:
+            ok, _payload = await check_membership(ctx, user.id)
+            if not ok:
+                return
+        touch_chat(chat, user.id)
+        await boss_tick(ctx, chat.id)
+        await season_tick(ctx, chat.id)
+        weekly_tick()
+        await world_tick(ctx, chat.id)
+        await chest_tick(ctx, chat.id)
+        await digest_tick(ctx, chat.id)
+        return chat_reward(user.id, msg.text)
+    # کلمه‌ی عادی مثل «کار» از کسی که اصلاً بازی نمی‌کنه: بی‌صدا نادیده گرفته می‌شه.
+    # فقط دستور صریح (/دستور یا @ربات) از غیربازیکن جواب می‌گیره.
+    explicit = msg.text.lstrip().startswith(("/", "@"))
+    if not explicit and not has_char(user_by_id(user.id)) and not is_admin(user.id):
         return
-    # عضویت پیش از ثبت فعالیت گروه، اجرای تیک‌ها و پاداش پیام عادی بررسی می‌شود.
-    if not is_admin(user.id) and (REQUIRED_CHANNEL or REQUIRED_GROUP):
+    if flooding(user.id):      # اسپم دستور قبل از هر کار سنگین (API عضویت، تیک‌ها) قطع می‌شه
+        return
+    if gated:
         ok, payload = await check_membership(ctx, user.id)
         if not ok:
-            text, kb = payload
-            return await msg.reply_text(text, reply_markup=kb)
+            if _member_nag_ok(user.id):
+                text, kb = payload
+                await msg.reply_text(text, reply_markup=kb)
+            return
     touch_chat(chat, user.id)
     await boss_tick(ctx, chat.id)
     await season_tick(ctx, chat.id)
@@ -1545,8 +1709,6 @@ async def router(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await world_tick(ctx, chat.id)
     await chest_tick(ctx, chat.id)
     await digest_tick(ctx, chat.id)
-    if not parsed:
-        return chat_reward(user.id, msg.text)
     cmd, args = parsed
     if cmd.admin and not is_admin(user.id):
         return
@@ -7367,6 +7529,95 @@ def roll_item(u, weights, luck):
     return None
 
 
+# ============================== v14: Ultra Loot — قرعه‌ی فوق‌کمیاب + Pity ==============================
+ULTRA_SOFT = 30       # بعد از این‌همه قرعه‌ی ناموفق، شانس هر قرعه ۱٪ بیشتر می‌شود
+ULTRA_HARD = 90       # قرعه‌ی شماره‌ی ۹۰ بدون‌شک Ultra می‌دهد (Pity سخت)
+LEGEND_HARD = 14      # صندوق افسانه‌ای: حداقل هر ۱۴ صندوق یک غنیمت Legendary
+ULTRA_BASE = {        # شانس پایه‌ی هر قرعه (درصد کوچک؛ قرعه‌ها فقط از منابع باارزش می‌آیند)
+    "chest5": 0.040, "adv_boss": 0.020, "adv_apex": 0.060, "adv_secret": 0.120, "vault": 0.012,
+    "abyss_rematch": 0.045, "abyss_boss": 0.020, "abyss_elite": 0.004, "quest": 0.0,
+}
+
+
+def pity_get(uid, kind):
+    r = db.execute("SELECT n FROM v14_pity WHERE user_id=? AND kind=?", (uid, kind)).fetchone()
+    return r["n"] if r else 0
+
+
+def pity_set(uid, kind, n):
+    db.execute("INSERT INTO v14_pity(user_id,kind,n) VALUES(?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET n=excluded.n",
+               (uid, kind, max(0, int(n))))
+
+
+def reward_once(uid, token):
+    """جلوگیری از پاداش تکراری: فقط بار اول True برمی‌گرداند (کلید یکتا در دیتابیس، نه حافظه)."""
+    return db.execute("INSERT OR IGNORE INTO v14_reward_log(user_id,token,ts) VALUES(?,?,?)",
+                      (uid, token, time.time())).rowcount == 1
+
+
+def ultra_pool(u, zone=None, floor=None):
+    """[(کلید, وزن)] از آیتم‌های Ultra که این بازیکن می‌تواند بگیرد و هنوز ندارد."""
+    lvl, have = level_of(u["xp"]), owned(u["id"])
+    cand = []
+    if floor in ABYSS_MYTHIC:
+        cand.append((ABYSS_MYTHIC[floor], 6))
+    if zone in ZONE_ULTRA:
+        cand.append((ZONE_ULTRA[zone], 6))
+    if u["cls"] in CLASS_ULTRA:
+        cand.append((CLASS_ULTRA[u["cls"]], 3))
+    cand += [(k, 2) for k in GENERIC_ULTRA]
+    return [(k, w) for k, w in cand if k in ITEMS and k not in have and ITEMS[k][3] <= lvl and item_usable(u, k)]
+
+
+def ultra_roll(uid, u, source, luck=0.0, zone=None, floor=None):
+    """یک قرعه‌ی Ultra با سیستم Pity. باید داخل tx() صدا زده شود. خروجی: (کلید, اجباری_بود) یا None.
+    اگه بازیکن همه‌ی موارد مجاز را دارد، قرعه انجام نمی‌شود و شمارنده‌ی Pity هم نمی‌سوزد."""
+    base = ULTRA_BASE.get(source, 0.0)
+    if base <= 0:
+        return None
+    pool = ultra_pool(u, zone, floor)
+    if not pool:
+        return None
+    n = pity_get(uid, "ultra")
+    chance = base * (1 + max(0.0, min(1.0, luck)) * 0.5) + max(0, n - ULTRA_SOFT) * 0.01
+    forced = n + 1 >= ULTRA_HARD
+    if forced or random.random() < chance:
+        key = random.choices([k for k, _ in pool], [w for _, w in pool])[0]
+        pity_set(uid, "ultra", 0)
+        db.execute("INSERT INTO v14_ultra_log(user_id,item,source,forced,ts) VALUES(?,?,?,?,?)",
+                   (uid, key, source, 1 if forced else 0, time.time()))
+        return key, forced
+    pity_set(uid, "ultra", n + 1)
+    return None
+
+
+def chest_legend_roll(uid, u, luck=0.0):
+    """صندوق افسانه‌ای: یک آیتم معمولی‌تر با Pity برای Legendary. باید داخل tx() صدا زده شود."""
+    n = pity_get(uid, "legend")
+    forced = n + 1 >= LEGEND_HARD
+    key = roll_item(u, [0, 0, 0, 0, 1] if forced else [18, 30, 28, 18, 6], luck)
+    pity_set(uid, "legend", 0 if key and item_tier(key) >= 5 else n + 1)
+    return key
+
+
+def ultra_banner(key, forced=False):
+    """پیام اختصاصی دریافت آیتم فوق‌کمیاب (متن ساده؛ در HTML هم امن است چون فقط نام‌های ثابت دارد)."""
+    t = item_tier(key)
+    e, en, fa = RARITY[t]
+    lines = [f"{e}━━━━━━ غنیمت {fa} ━━━━━━{e}", random.choice(ULTRA_LORE_LINES), "",
+             f"{e} {en} — {ITEMS[key][0]}", f"📜 {ITEMS[key][5]}"]
+    if forced:
+        lines.append("🍀 سرنوشت بالاخره به تو لبخند زد (Pity).")
+    lines.append("🔒 غیرقابل‌معامله و فقط مال توست.")
+    return "\n".join(lines)
+
+
+def grant_ultra(uid, key, source, forced=False):
+    """آیتم Ultra را به بازیکن می‌دهد (نسخه‌ی تکراری ممکن نیست؛ اگر بود به سکه‌ی کم تبدیل می‌شود). متن اعلان را برمی‌گرداند."""
+    text, _t = grant_loot_item(uid, key)
+    return ultra_banner(key, forced) + ("" if "تکراری" not in text else f"\n({text})")
+
+
 # ============================== v11: ماجراجویی (اکتشاف مرحله‌ای) ==============================
 ADV_TTL = 1800
 ZONES = [
@@ -7444,6 +7695,241 @@ ADV_EVENTS = [
         ("🔥 شب رو همین‌جا بمون", [(80, "😴 استراحت کردی و جونت برگشت.", {"hp": 25}),
                                    (20, "🌙 نصفه‌شب غافلگیر شدی!", {"hp": -14})])]),
 ]
+
+
+# ============================== v14: ماجراجویی — داستان، NPC، تله، صندوق افسانه‌ای، مأموریت مخفی ==============================
+# 1) دشمنان اختصاصی تازه‌ی هر منطقه (به لیست قبلی اضافه می‌شود؛ هیچ دشمن قبلی حذف نمی‌شود) + ویژگی‌شان
+ADV_EXTRA_ENEMIES = {
+    1: [("🦌", "گوزن روحی", 1.0, "treasure"), ("🍄", "قارچ‌غول زهرآگین", 1.0, "venom"), ("🦊", "روباه دزد", 0.9, "thief")],
+    2: [("🦎", "مارمولک بلورین", 1.0, "venom"), ("🪞", "آینه‌ی نفرین‌شده", 1.1, "treasure"), ("🧞", "جن کریستالی", 1.0, "thief")],
+    3: [("🕸", "عنکبوت مرداب", 1.0, "venom"), ("🐍", "مار آبی", 1.0, "thief"), ("🧪", "شبح جادوگر سمی", 1.2, "treasure")],
+    4: [("🐲", "بچه‌اژدهای کوهستان", 1.1, "treasure"), ("🦅", "هارپی تندر", 1.0, "thief"), ("🪨", "غول سنگی کوهستان", 1.2, "venom")],
+    5: [("🏹", "راهزن بیابان", 1.0, "thief"), ("🐫", "کارگزار سراب", 1.1, "treasure"), ("🦂", "عقرب آتشین", 1.1, "venom")],
+    6: [("🕷", "ملکه‌ی تار شب", 1.2, "venom"), ("🧙", "جادوگر سایه", 1.2, "treasure"), ("💀", "شوالیه‌ی ابدی", 1.3, "thief")],
+}
+ADV_TRAIT = {}
+for _z in ZONES:
+    for _em, _nm, _mu, _tr in ADV_EXTRA_ENEMIES[_z["id"]]:
+        if not any(e[1] == _nm for e in _z["enemies"]):
+            _z["enemies"].append((_em, _nm, _mu))
+        ADV_TRAIT[_nm] = _tr
+ADV_TRAIT_TEXT = {"venom": "☠️ زهرآگین", "thief": "🦝 دزد", "treasure": "💎 نگهبان گنج"}
+ADV_CHEST_NAMES[5] = "🏺 صندوق افسانه‌ای"
+ADV_VARIANT_LABEL = {"apex": "🔥 باس قله‌ی خشم", "secret": "🌌 باس مخفی منطقه"}
+ZONE_APEX = {1: ("🌲", "شاهِ درخت‌های خشمگین"), 2: ("💎", "ملکه‌ی بلورهای خونین"), 3: ("🐊", "تمساحِ هزارساله"),
+             4: ("🐉", "اژدهای کهنِ قله"), 5: ("🔥", "فرعونِ آتش‌ها"), 6: ("👁", "چشمِ بی‌پلکِ ابدی")}
+ZONE_SECRET = {1: ("🦌", "روحِ پادشاهِ جنگل"), 2: ("🪞", "نگهبانِ آینه‌ی هزارتو"), 3: ("🧙", "ساحره‌ی مه‌آلود"),
+               4: ("🦅", "فرمانروای توفان‌ها"), 5: ("🏺", "مومیایی بی‌نام"), 6: ("🌑", "پادشاهِ بی‌ستاره")}
+ZONE_ATMOS = {
+    1: ["🌲 باد لابه‌لای شاخه‌ها زمزمه می‌کند و کسی نام تو را صدا می‌زند.", "🍃 برگ‌ها بی‌صدا می‌افتند؛ جنگل نگاهت می‌کند.",
+        "🦉 جغدی بالای سرت چرخ می‌زند و ناگهان ساکت می‌شود.", "🌫 مه میان تنه‌ها می‌خزد و ردپاها را می‌بلعد."],
+    2: ["💎 بلورها نورِ مشعل تو را هزار بار تکرار می‌کنند.", "🪨 قطره‌ای از سقف می‌چکد؛ صدایش در غار می‌پیچد.",
+        "✨ دیوارها می‌درخشند، اما سایه‌ات تکان‌هایی دارد که از تو نیست.", "❄️ هوای غار ناگهان سرد شد."],
+    3: ["☣️ حباب‌های سبز از آب بالا می‌آیند و می‌ترکند.", "🐸 قورباغه‌ای می‌خندد... یا شاید چیز دیگری.",
+        "🕯 نورِ سوسوزنی در دوردست، راه را نشان می‌دهد یا تو را فریب می‌دهد.", "🌿 زیر پایت زمین قل‌قل می‌کند."],
+    4: ["🏔 غرشی از قله‌ها می‌آید و سنگریزه‌ها می‌لرزند.", "🦅 سایه‌ی بالی عظیم از روی تو گذشت.",
+        "🔥 بوی گوگرد از شکاف‌ها بالا می‌آید.", "❄️ باد کوهستان استخوان‌هایت را می‌گزد."],
+    5: ["🏜 سراب، شهری طلایی را در افق می‌کشد.", "🌪 ماسه‌ها دور تو می‌چرخند و زمزمه‌ای از گذشته می‌آورند.",
+        "☀️ آفتاب بی‌رحم است؛ سایه‌ات هم می‌سوزد.", "🏺 استخوان‌های کاروانی از ماسه بیرون زده‌اند."],
+    6: ["🌌 آسمان بی‌ستاره است؛ حتی صدای قدم‌هایت را می‌بلعد.", "👻 سرمایی از کنار گوشت گذشت و نامی را زمزمه کرد.",
+        "🗿 مجسمه‌ها در تاریکی انگار جابه‌جا شده‌اند.", "🕯 شمع‌های مرده‌ی ویرانه یکی‌یکی از خودشان روشن می‌شوند."],
+}
+ADV_TRAPS = [
+    ("🗡", "تیرکمان پنهان", "سیم نازکی میان درختان کشیده شده و سوسوی فلزی پشتش پیداست."),
+    ("🕳", "چاله‌ی میخ‌دار", "زمین جلوی پایت زیادی صاف و تازه‌خاک‌ریزی شده است."),
+    ("☁️", "گاز بی‌هوشی", "شکافی در دیوار هست و بوی شیرین و مشکوکی از آن می‌آید."),
+    ("🔥", "مُهر آتشین", "روی سنگ‌فرش نشانی سرخ می‌درخشد؛ هوای اطرافش می‌لرزد."),
+    ("🧊", "سقف یخ‌زده", "قندیل‌های عظیم بالای سرت با کوچک‌ترین لرزش ترک برمی‌دارند."),
+    ("🌀", "دروازه‌ی گیج‌کننده", "طاقی از نور چرخان راه را بسته؛ هرکس واردش شود خودش را گم می‌کند."),
+]
+ADV_TRAP_P = {"safe": 0.05, "risky": 0.20, "unknown": 0.15}
+# 2) رویدادهای تازه: NPC، انتخاب‌های داستانی با زنجیره‌ی پیامد (flag)، مأموریت مخفی (quest)، محراب ناشناخته (ultra)
+_n0 = len(ADV_EVENTS)
+ADV_EVENTS += [
+    # --- عمومی ---
+    ("🎭 بانوی نقاب‌دار", "زنی با نقابی نقره‌ای کنار آتشی بی‌دود نشسته؛ می‌گوید رازی از پادشاهِ گمشده می‌داند.", [
+        ("🎭 نقابش را کنار بزن", [(35, "🗺 زیر نقاب، نقشه‌ای کهنه به تو سپرد: ردِ تاجِ پادشاهِ گمشده!", {"quest": "q_crown", "xp": 6}),
+                                (35, "😶 چهره‌اش آینه‌ای بود و نفرین خودت را دید!", {"hp": -18}),
+                                (30, "💨 در دودی سیاه محو شد و کیسه‌ای جا گذاشت.", {"coins": 0.6})]),
+        ("🤝 به حرفش گوش بده", [(60, "🌙 قولی از تو گرفت و ناپدید شد؛ حس می‌کنی دوباره او را خواهی دید...", {"flag": "lady", "xp": 3}),
+                               (40, "😈 فریبت داد و کیسه‌ات را برد!", {"coins": -0.5})]),
+        ("🚶 دور شو", [(100, "از کنارش گذشتی؛ حس کردی نگاهش تا مدتی پشتت ماند.", {})])]),
+    ("🔮 پیشگوی کولی", "پیرزنی با ورقه‌های رنگی ازت می‌خواهد فال بگیری؛ می‌گوید سرنوشت تو «نیمه‌روشن» است.", [
+        ("🃏 فالت را بگیر", [(40, "🌅 ورقِ خورشید آمد! نیرویی تازه در رگ‌هایت دوید.", {"hp": 20, "xp": 8}),
+                            (30, "🌑 ورقِ مرگ آمد... ولی پیرزن خندید: «این‌بار نه».", {"hp": -8, "xp": 6}),
+                            (30, "🗝 ورقِ کلید آمد و راه گنجی را نشانت داد.", {"loot": 1})]),
+        ("🪙 سکه بده و دعا بخواه", [(70, "🙏 دعایش گرم بود؛ حس خوشبختی می‌کنی.", {"coins": -0.3, "xp": 10}),
+                                  (30, "✨ دعایش جواب داد و بختت باز شد!", {"loot": 1, "coins": -0.3})])]),
+    ("🐺 گرگ سپید", "گرگی سپید و زخمی با چشمانی انسانی از میان بوته‌ها نگاهت می‌کند.", [
+        ("🍖 غذایت را بده", [(65, "🐾 گرگ سرش را خم کرد و در تاریکی رفت. شاید دوباره ببینیش...", {"flag": "wolf", "xp": 4}),
+                            (35, "🐺 غذا را گرفت و گریخت. حداقل سیر شد.", {"coins": -0.2})]),
+        ("⚔️ حمله کن", [(45, "🩸 پوستش را کندی؛ افسانه‌ها می‌گویند چنین کاری شوم است.", {"coins": 1.2, "hp": -10}),
+                       (55, "💥 تو را به زمین زد و با خنده‌ای انسانی رفت!", {"hp": -22})])]),
+    ("📜 نقشه‌ی نیم‌سوخته", "لای شاخه‌ها نقشه‌ای نیم‌سوخته گیر کرده؛ علامت‌هایش به هیچ سرزمین شناخته‌شده‌ای نمی‌خورد.", [
+        ("🔍 رمزش را بخوان", [(40, "🗝 رمز را فهمیدی: نشانه‌ی عهد زمزمه‌گر! مأموریتی مخفی آغاز شد.", {"quest": "q_whisper", "xp": 5}),
+                             (35, "📚 چیز زیادی نفهمیدی اما دانشی تازه به دست آوردی.", {"xp": 12}),
+                             (25, "🔥 نقشه در دستت آتش گرفت!", {"hp": -9})]),
+        ("🧭 دنبال علامت‌ها برو", [(55, "💰 علامت‌ها به یک مخفیگاه رسید.", {"coins": 1.1, "loot": 1}),
+                                  (45, "🌀 علامت‌ها تو را دور خودت چرخاند.", {"hp": -11})])]),
+    ("⚖️ داور بی‌چهره", "شخصی بی‌چهره با ترازویی طلایی ایستاده: «قماری می‌کنی؟ هرچه بیشتر ببازی، بیشتر می‌بری... شاید.»", [
+        ("🎲 همه‌چیز را بگذار", [(40, "🏆 ترازو به نفع تو سنگین شد!", {"coins": 2.4, "loot": 1}),
+                                (60, "💸 ترازو دیگر سمتش رفت و غنیمت‌هایت را برد!", {"coins": -1.0, "hp": -8})]),
+        ("🪙 کمی ریسک کن", [(55, "🙂 سود کوچکی بردی.", {"coins": 0.9}),
+                           (45, "😅 ترازو بی‌رحم نبود؛ فقط کمی باختی.", {"coins": -0.3})]),
+        ("🙅 قمار نمی‌کنم", [(100, "داور سر تکان داد: «عاقلانه... و کسل‌کننده.»", {"xp": 3})])]),
+    ("🎪 بازارِ نیمه‌شب", "میان جاده، بازاری شبانه با فانوس‌های سبز برپاست؛ فروشنده‌ها هیچ‌کدام سایه ندارند.", [
+        ("🛍 معامله کن", [(50, "🤝 یک یادگاری عجیب را ارزان خریدی!", {"coins": -0.4, "loot": 2}),
+                         (30, "🪙 کالایی بدلی بود، ولی فروشنده سکه‌ای جبران کرد.", {"coins": 0.2}),
+                         (20, "👻 پولت را گرفتند و بازار ناپدید شد.", {"coins": -0.7})]),
+        ("🕵️ جیب‌بری کن", [(40, "🎯 کیسه‌ای زیر عبای فروشنده‌ای پیدا کردی!", {"coins": 1.6}),
+                          (60, "🖐 دستی سرد مچت را گرفت!", {"hp": -20})])]),
+    ("🩸 محراب فراموش‌شده", "محرابی سیاه میان درختان خمیده؛ روی سنگش جای‌خالی یک «نذر» دیده می‌شود.", [
+        ("🩸 نذر کن (جان بده)", [(50, "🔥 محراب جان تو را گرفت و در عوض غنیمتی داد.", {"hp": -22, "loot": 2}),
+                               (12, "🌈 محراب لرزید و گنجی از دورانی دیگر بیرون خزید...", {"hp": -22, "ultra": "adv_secret"}),
+                               (38, "🌑 محراب فقط جانت را گرفت.", {"hp": -24})]),
+        ("🙏 دعا بخوان", [(60, "🕊 آرامشی ناشناخته آمد.", {"hp": 14, "xp": 6}),
+                         (40, "🌫 چیزی نشد.", {})]),
+        ("🚶 دور شو", [(100, "محراب پشت سرت ماند و چیزی نگفت.", {})])]),
+    # --- زنجیره‌ها (فقط وقتی پیامد قبلی انتخاب شده باشد) ---
+    ("🎭 بازگشتِ بانوی نقاب‌دار", "همان بانو دوباره ظاهر شده؛ این‌بار نقابش را برداشته و تاجی شکسته در دست دارد.", [
+        ("👑 تاج را بگیر", [(60, "🌟 «قولت را نگه داشتی.» بخشی از رازِ تاج را به تو سپرد.", {"quest": "q_crown", "loot": 1, "xp": 8}),
+                           (40, "💰 تاج بدلی بود، اما پاداشت را داد.", {"coins": 1.6})]),
+        ("🗡 تاج را بدزد", [(35, "😈 تاج را قاپیدی و گریختی!", {"coins": 2.2, "loot": 1}),
+                           (65, "⚡ جادوی تاج، تو را پس زد!", {"hp": -26})])]),
+    ("🐺 دوستِ دیرین", "همان گرگ سپید، این‌بار سالم و پرجلال، جلوی راه ایستاده و تو را به دنبال خودش می‌خواند.", [
+        ("🐾 دنبالش برو", [(60, "🌟 تو را به غاری رساند که فقط خودش می‌شناخت!", {"loot": 2, "coins": 0.8, "relic": 1}),
+                          (40, "🍖 لاشه‌ای نشانت داد و کاروانی غارت‌شده.", {"coins": 1.4})]),
+        ("🙏 ازش تشکر کن", [(100, "🐺 زوزه‌ای کشید و زخم‌هایت را لیسید.", {"hp": 28, "xp": 6})])]),
+    # --- مأموریت مخفی کاروان سایه‌ها ---
+    ("🕯 کاروانِ سایه‌ها", "کاروانی بی‌صدا، با اسب‌هایی که سم ندارند، از میان مه می‌گذرد و کاروان‌سالارش تو را صدا می‌زند.", [
+        ("🧳 همراهشان شو", [(45, "🌒 تا سپیده‌دم همراهشان رفتی و نقشه‌ی مسیرشان را گرفتی.", {"quest": "q_caravan", "xp": 8}),
+                           (30, "💰 مزد همراهی را داد.", {"coins": 1.3}),
+                           (25, "👻 ناگهان همه محو شدند و تو در مه ماندی.", {"hp": -13})]),
+        ("🗡 بارشان را بزن", [(30, "😈 صندوقی از سایه به دستت افتاد!", {"loot": 2}),
+                             (70, "🌑 سایه‌ها دورت حلقه زدند!", {"hp": -25})])]),
+]
+ADV_CHAIN = {"lady": _n0 + 7, "wolf": _n0 + 8}
+ADV_CHAIN_IDX = set(ADV_CHAIN.values())
+ADV_GENERIC_IDX = list(range(0, _n0)) + [_n0 + i for i in (0, 1, 2, 3, 4, 5, 6)]
+ADV_ZONE_IDX = {2: [_n0 + 9], 4: [_n0 + 3], 6: [_n0 + 9, _n0 + 6], 1: [_n0 + 2], 3: [_n0 + 3, _n0 + 0], 5: [_n0 + 1, _n0 + 5]}
+# 3) مأموریت‌های مخفی (پیشرفت در سفر جمع می‌شود و با پایان موفق سفر ثبت می‌شود؛ پاداش فقط یک‌بار)
+ADV_QUESTS = {
+    "q_crown": dict(name="ردِ تاجِ پادشاهِ گمشده", need=3, coins=6000, item="gu1", story="سه تکه‌ی رازِ تاج کنار هم نشست..."),
+    "q_whisper": dict(name="عهدِ زمزمه‌گر", need=2, coins=4000, item=None, tier=5, story="زمزمه‌گرِ کهن عهدش را با تو بست."),
+    "q_caravan": dict(name="کاروانِ سایه‌ها", need=2, coins=5000, item=None, tier=5, story="کاروانِ سایه‌ها تو را از خودشان دانست."),
+}
+
+
+def adv_ultra_try(run, u, zone, source, luck, lines):
+    """یک قرعه‌ی Ultra؛ نتیجه در stats ذخیره می‌شود و در پایان سفر (حتی در صورت مرگ) به بازیکن تحویل می‌شود."""
+    hit = ultra_roll(u["id"], u, source, luck, zone=zone["id"])
+    if not hit:
+        return False
+    st = run["stats"]
+    st.setdefault("ultra", []).append(hit[0])
+    st.setdefault("ultra_f", []).append(1 if hit[1] else 0)
+    lines.append("🌈 چیزی بسیار کمیاب در دستانت می‌درخشد... (در پایان سفر نمایان می‌شود)")
+    return True
+
+
+def adv_pick_event(zone, st):
+    seen = st.setdefault("seen", [])
+    pool = [i for i in ADV_ZONE_IDX.get(zone["id"], []) if i not in seen] if random.random() < 0.55 else []
+    if not pool:
+        pool = [i for i in ADV_GENERIC_IDX if i not in seen] or list(ADV_GENERIC_IDX)
+    ev = random.choice(pool)
+    seen.append(ev)
+    return ev
+
+
+def adv_trait_fx(uid, u, run, zone, node, won):
+    """ویژگی دشمن‌های اختصاصی منطقه: زهرآگین، دزد و نگهبان گنج."""
+    tr = ADV_TRAIT.get(node.get("name"))
+    if tr == "venom" and not won:
+        d = adv_dmg(uid, u, zone, random.randint(6, 12), adv_route_of(run)["dmg"])
+        run["hp"] -= d
+        return f"\n☠️ زهر در رگ‌هایت ماند: -{d} جان"
+    if tr == "thief" and not won:
+        s = int(run["coins"] * 0.2)
+        run["coins"] -= s
+        return f"\n🦝 در هیاهو، کیسه‌ات سبک‌تر شد: -{s:,} سکه" if s else ""
+    if tr == "treasure" and won:
+        return "\n💎 " + adv_roll(run, u, zone, adv_luck(uid, adv_route_of(run)["luck"], 0.15), 0.6)
+    return ""
+
+
+def adv_resolve_trap(uid, u, run, zone, arg):
+    node, st = run["node"], run["stats"]
+    route = adv_route_of(run)
+    em, nm, _d = ADV_TRAPS[node["tr"]]
+    cls = u["cls"]
+    st["traps"] = st.get("traps", 0) + 1
+    raw = random.randint(16, 30)
+    skill = {"ninja": 0.25, "hunter": 0.20, "alchemist": 0.15, "mage": 0.15, "warrior": 0.0}.get(cls, 0.0)
+    if arg == "d":
+        ch = min(0.9, 0.5 + skill + race_mod(uid, "adv_win"))
+        if random.random() < ch:
+            run["xp"] += 3 + zone["id"]
+            log = f"🛠 {em} {nm} را با دقت خنثی کردی!"
+            if random.random() < 0.3:
+                log += "\n" + adv_roll(run, u, zone, adv_luck(uid, route["luck"]), 0.5)
+            else:
+                c = int(zone["base"] * random.uniform(0.3, 0.7) * route["rw"])
+                run["coins"] += c
+                log += f"\n💰 +{c:,} سکه از مکانیزمش"
+            return log
+        d = adv_dmg(uid, u, zone, raw, route["dmg"])
+        run["hp"] -= d
+        return f"💥 {em} {nm} همان لحظه فعال شد!\n💔 -{d} جان"
+    if arg == "e":
+        ch = min(0.85, 0.40 + min(0.3, duel_power(u) / 120) + (0.1 if cls == "ninja" else 0.0))
+        if random.random() < ch:
+            run["xp"] += 2
+            return f"💨 با یک جهش از {em} {nm} گذشتی."
+        d = int(adv_dmg(uid, u, zone, raw, route["dmg"]) * 0.7)
+        run["hp"] -= d
+        return f"😖 جاخالی ناقص بود و {em} {nm} تو را خراشید.\n💔 -{d} جان"
+    d = int(adv_dmg(uid, u, zone, raw, route["dmg"]) * 0.5)      # عبور با زور
+    run["hp"] -= d
+    log = f"🔨 {em} {nm} را شکستی و ضربه‌اش را به جان خریدی.\n💔 -{d} جان"
+    if random.random() < 0.55:
+        log += "\n🗝 پشت تله گنجی پنهان بود: " + adv_roll(run, u, zone, adv_luck(uid, route["luck"], 0.1), 0.6)
+    return log
+
+
+def adv_quest_finish(uid, st, lines):
+    """ثبت پیشرفت مأموریت‌های مخفی؛ هر پاداش فقط یک‌بار (done=0 → 1 با rowcount) داده می‌شود."""
+    got = []
+    for q in st.get("qprog", []):
+        d = ADV_QUESTS.get(q)
+        if not d:
+            continue
+        db.execute("INSERT INTO v14_quests(user_id,quest,progress,done,ts) VALUES(?,?,1,0,?) "
+                   "ON CONFLICT(user_id,quest) DO UPDATE SET progress=MIN(?, progress+1) WHERE done=0",
+                   (uid, q, time.time(), d["need"]))
+    for q in set(st.get("qprog", [])):
+        d = ADV_QUESTS.get(q)
+        row = db.execute("SELECT progress,done FROM v14_quests WHERE user_id=? AND quest=?", (uid, q)).fetchone() if d else None
+        if not row:
+            continue
+        if row["done"]:
+            continue
+        if row["progress"] < d["need"]:
+            lines.append(f"🗝 مأموریت مخفی «{d['name']}»: {row['progress']}/{d['need']}")
+            continue
+        if db.execute("UPDATE v14_quests SET done=1,ts=? WHERE user_id=? AND quest=? AND done=0", (time.time(), uid, q)).rowcount != 1:
+            continue
+        add_coins(uid, d["coins"])
+        u = user_by_id(uid)
+        txt = [f"🗝🌟 مأموریت مخفی «{d['name']}» کامل شد!", d["story"], f"💰 +{d['coins']:,} سکه"]
+        if d.get("item"):
+            if reward_once(uid, f"quest_{q}"):
+                txt.append(grant_ultra(uid, d["item"], "quest"))
+        else:
+            key = roll_item(u, [0, 0, 0, 0, 1], 0.2)
+            if key:
+                txt.append("🎁 " + grant_loot_item(uid, key)[0])
+        lines += [""] + txt
 
 
 def adv_load(uid):
@@ -7527,13 +8013,29 @@ def adv_apply(run, u, zone, eff):
     if "xp" in eff:
         run["xp"] += eff["xp"]
         lines.append(f"✨ +{eff['xp']} XP")
+    if "flag" in eff:
+        run["stats"].setdefault("flags", []).append(eff["flag"])
+    if "quest" in eff:
+        run["stats"].setdefault("qprog", []).append(eff["quest"])
+        lines.append("🗝 رازی در دفتر سفرت ثبت شد... (مأموریت مخفی)")
+    if eff.get("relic") and zone["relic"] not in run["loot"]:
+        run["loot"].append(zone["relic"])
+        lines.append(f"🌟 غنیمت ویژه‌ی منطقه: {rarity_label(zone['relic'])} {ITEMS[zone['relic']][0]}")
+    if "ultra" in eff:
+        adv_ultra_try(run, u, zone, eff["ultra"], adv_luck(uid, route["luck"]), lines)
     for _ in range(eff.get("loot", 0)):
         lines.append(adv_roll(run, u, zone, adv_luck(uid, route["luck"]), 0.35))
     return lines
 
 
-def adv_make_node(uid, u, zone, route_key):
+def adv_make_node(uid, u, zone, route_key, run=None):
     r = ROUTES[route_key]
+    st = run["stats"] if run is not None else {}
+    # پیامدِ انتخاب‌های قبلی (مثلاً کمک به گرگ یا بانوی نقاب‌دار) ممکن است در همین سفر برگردد
+    pend = [f for f in st.get("flags", []) if f in ADV_CHAIN and f not in st.get("chain_done", [])]
+    if pend and random.random() < 0.75:
+        st.setdefault("chain_done", []).append(pend[0])
+        return {"route": route_key, "kind": "event", "ev": ADV_CHAIN[pend[0]]}
     kind = random.choices(["enemy", "event", "chest"], r["w"])[0]
     node = {"route": route_key, "kind": kind}
     if route_key == "unknown" and random.random() < 0.3:
@@ -7546,16 +8048,30 @@ def adv_make_node(uid, u, zone, route_key):
         node.update(emoji=em, name=nm, elite=bool(elite),
                     power=round(zone["power"] * 1.24 * mult * r["pw"] * (1.62 if elite else 1.0), 1))
     elif kind == "event":
-        node["ev"] = random.randrange(len(ADV_EVENTS))
+        if random.random() < ADV_TRAP_P.get(route_key, 0.1):
+            node["kind"] = "trap"
+            node["tr"] = random.randrange(len(ADV_TRAPS))
+        else:
+            node["ev"] = adv_pick_event(zone, st)
     else:
-        w = [60, 28, 10 + int(10 * r["luck"]), 2 + int(5 * r["luck"])]
+        w = [60, 28, 10 + int(10 * r["luck"]), 2 + int(5 * r["luck"]), 0.5 + 2.5 * r["luck"]]
         if node.get("wild"):
-            w = [30, 30, 30, 10]
-        node["tier"] = random.choices([1, 2, 3, 4], w)[0]
+            w = [30, 30, 30, 10, 3]
+        node["tier"] = random.choices([1, 2, 3, 4, 5], w)[0]
     return node
 
 
-def adv_make_final(zone):
+def adv_make_final(zone, run=None):
+    routes = run["stats"].get("routes", {}) if run is not None else {}
+    zid = zone["id"]
+    if routes.get("risky", 0) >= 2:           # مسیر پرخطر → باس قله‌ی خشم
+        em, nm = ZONE_APEX[zid]
+        return {"route": "risky", "kind": "boss", "emoji": em, "name": nm, "variant": "apex",
+                "power": round(zone["power"] * 1.32 * 1.3, 1)}
+    if routes.get("unknown", 0) >= 2 and random.random() < 0.5:   # مسیر ناشناخته → باس مخفی
+        em, nm = ZONE_SECRET[zid]
+        return {"route": "unknown", "kind": "boss", "emoji": em, "name": nm, "variant": "secret",
+                "power": round(zone["power"] * 1.32 * 1.15, 1)}
     if random.random() < 0.6:
         em, nm, mult = zone["boss"]
         return {"route": "unknown", "kind": "boss", "emoji": em, "name": nm, "power": round(zone["power"] * mult * 1.32, 1)}
@@ -7610,11 +8126,16 @@ def adv_view(run, u):
         rows.append([Btn("🏳 بازگشت با غنیمت", f"ad:{uid}:q:x")])
     elif node.get("kind") == "enemy":
         ch = int(adv_win_chance(uid, u, node["power"]) * 100)
-        tag = " ⭐ نخبه" if node["elite"] else ""
+        tag = (" ⭐ نخبه" if node["elite"] else "") + (" • " + ADV_TRAIT_TEXT[ADV_TRAIT[node["name"]]] if node["name"] in ADV_TRAIT else "")
         text = (head + f"⚔️ {node['emoji']} {node['name']}{tag} سر راهته!\n💪 قدرت دشمن: {node['power']:.0f} • قدرت تو: {duel_power(u):.0f}\n"
                 f"🎯 شانس پیروزی در نبرد: {ch}٪")
         rows = [[Btn("⚔️ نبرد", f"ad:{uid}:n:f"), Btn("🕵️ دزدکی", f"ad:{uid}:n:s")],
                 [Btn("🏃 فرار", f"ad:{uid}:n:x")]]
+    elif node.get("kind") == "trap":
+        em, nm, desc = ADV_TRAPS[node["tr"]]
+        text = head + f"⚠️ {em} تله: {nm}\n{desc}\nچطور از آن می‌گذری؟"
+        rows = [[Btn("🛠 خنثی‌سازی", f"ad:{uid}:t:d"), Btn("💨 جاخالی", f"ad:{uid}:t:e")],
+                [Btn("🔨 عبور با زور (ریسک/غنیمت)", f"ad:{uid}:t:b")]]
     elif node.get("kind") == "event":
         t, d, choices = ADV_EVENTS[node["ev"]]
         text = head + f"{t}\n{d}"
@@ -7626,7 +8147,7 @@ def adv_view(run, u):
                 [Btn("↪️ بی‌خیالش", f"ad:{uid}:c:x")]]
     elif node.get("kind") == "boss":
         ch = int(adv_win_chance(uid, u, node["power"]) * 100)
-        text = (head + f"👑 باس منطقه: {node['emoji']} {node['name']}!\n💪 قدرت: {node['power']:.0f} • قدرت تو: {duel_power(u):.0f}\n"
+        text = (head + f"{ADV_VARIANT_LABEL.get(node.get('variant', ''), '👑 باس منطقه')}: {node['emoji']} {node['name']}!\n💪 قدرت: {node['power']:.0f} • قدرت تو: {duel_power(u):.0f}\n"
                 f"🎯 شانس پیروزی: {ch}٪ (تاکتیکی: {max(15, ch - 8)}٪ با آسیب کمتر)")
         rows = [[Btn("⚔️ نبرد تمام‌عیار", f"ad:{uid}:b:a"), Btn("🛡 تاکتیکی", f"ad:{uid}:b:t")],
                 [Btn("🏳 بازگشت با غنیمت", f"ad:{uid}:q:x")]]
@@ -7751,6 +8272,12 @@ def adv_finish(uid, u, run, outcome, chat_id):
     db.execute("UPDATE users SET adv_count=adv_count+1 WHERE id=?", (uid,))
     bump(uid, "adv")
     chat_score(chat_id, 1 if outcome == "defeat" else 3 + zid)
+    ult = [grant_ultra(uid, k, "adventure", bool(f)) for k, f in zip(st.get("ultra", []), st.get("ultra_f", []))]
+    if outcome != "defeat":
+        adv_quest_finish(uid, st, lines)
+    if ult:
+        lines += [""] + ult
+        best_tier = max(best_tier, 6)
     return {"kind": "end", "text": "\n".join(lines), "tier": best_tier, "outcome": outcome}
 
 
@@ -7767,7 +8294,7 @@ def adv_after_node(uid, u, run, log, chat_id):
         return adv_finish(uid, u, run, "complete" if run["stats"].get("done_final") else "retreat", chat_id)
     run["step"] += 1
     if run["step"] == 4:
-        run["phase"], run["node"] = "final", adv_make_final(zone)
+        run["phase"], run["node"] = "final", adv_make_final(zone, run)
     else:
         run["phase"], run["node"] = "route", {}
     run["ts"] = time.time()
@@ -7805,6 +8332,7 @@ def adv_skill_applicable(run, u):
 def adv_resolve_enemy(uid, u, run, zone, arg, skill=False):
     node, route = run["node"], adv_route_of(run)
     st = run["stats"]
+    k0 = st.get("kills", 0)
     base, rw = zone["base"], route["rw"]
     elite = node.get("elite")
     name = f"{node['emoji']} {node['name']}"
@@ -7864,6 +8392,8 @@ def adv_resolve_enemy(uid, u, run, zone, arg, skill=False):
             log = f"🏃 فرار کردی ولی {name} ضربه‌ای بهت زد.\n💔 -{d} جان"
         else:
             log = f"🏃 از دست {name} سالم فرار کردی."
+    if arg == "f":
+        log += adv_trait_fx(uid, u, run, zone, node, st.get("kills", 0) > k0)
     return log
 
 
@@ -7887,6 +8417,13 @@ def adv_resolve_chest(uid, u, run, zone, arg, skill=False):
     run["coins"] += coins
     lines.append(f"💰 +{coins:,} سکه")
     luck = adv_luck(uid, route["luck"], 0.2 if risky else 0)
+    if tier >= 5:                      # صندوق افسانه‌ای: Pity برای Legendary + قرعه‌ی Ultra
+        for _ in range(2):
+            key = chest_legend_roll(uid, u, luck)
+            if key:
+                run["loot"].append(key)
+                lines.append(f"🎁 {rarity_label(key)} {ITEMS[key][0]}")
+        adv_ultra_try(run, u, zone, "chest5", luck, lines)
     for _ in range(tier + (1 if risky else 0)):
         lines.append(adv_roll(run, u, zone, luck, 0.30))
     return f"{name} باز شد!\n" + "\n".join(lines)
@@ -7921,6 +8458,16 @@ def adv_resolve_final(uid, u, run, zone, act, arg, skill=False):
             if random.random() < min(0.35, 0.18 + luck / 10):
                 run["loot"].append(zone["relic"])
                 lines.append(f"🌟 غنیمت ویژه‌ی منطقه: {rarity_label(zone['relic'])} {ITEMS[zone['relic']][0]}")
+            var = node.get("variant", "")
+            if var == "apex":
+                extra = int(coins * 0.5)
+                run["coins"] += extra
+                lines.append(f"🔥 پاداش قله‌ی خشم: +{extra:,} سکه")
+                lines.append(adv_roll(run, u, zone, luck + 0.25, 0.7))
+            if var == "secret" and zone["relic"] not in run["loot"]:
+                run["loot"].append(zone["relic"])
+                lines.append(f"🌌 گنجینه‌ی مخفی: {rarity_label(zone['relic'])} {ITEMS[zone['relic']][0]}")
+            adv_ultra_try(run, u, zone, {"apex": "adv_apex", "secret": "adv_secret"}.get(var, "adv_boss"), luck, lines)
             return "\n".join(lines)
         d = int(adv_dmg(uid, u, zone, random.randint(28, 50)) * dmg_mult)
         run["hp"] -= d
@@ -7940,6 +8487,7 @@ def adv_resolve_final(uid, u, run, zone, act, arg, skill=False):
     lines.append(f"💰 +{coins:,} سکه")
     for _ in range(3 if pick else 2):
         lines.append(adv_roll(run, u, zone, luck + (0.2 if pick else 0.1), 0.35))
+    adv_ultra_try(run, u, zone, "vault", luck, lines)
     return "\n".join(lines)
 
 
@@ -7959,9 +8507,11 @@ def adv_action(uid, act, arg, chat_id):
         if act == "q" and phase in ("route", "final"):
             return adv_finish(uid, u, run, "retreat", chat_id)
         if act == "r" and phase == "route" and arg in ROUTES:
-            run["node"] = adv_make_node(uid, u, zone, arg)
+            rt = run["stats"].setdefault("routes", {})
+            rt[arg] = rt.get(arg, 0) + 1
+            run["node"] = adv_make_node(uid, u, zone, arg, run)
             run["phase"] = "node"
-            run["stats"]["last"] = ""
+            run["stats"]["last"] = random.choice(ZONE_ATMOS[zone["id"]])
             run["ts"] = time.time()
             adv_save(run)
             text, kb = adv_view(run, u)
@@ -8006,6 +8556,8 @@ def adv_action(uid, act, arg, chat_id):
             run["stats"]["events"] = run["stats"].get("events", 0) + 1
             lines = adv_apply(run, u, zone, eff)
             log = f"{title}\n{text_o}" + ("\n" + "\n".join(lines) if lines else "")
+        elif phase == "node" and act == "t" and node.get("kind") == "trap" and arg in ("d", "e", "b"):
+            log = adv_resolve_trap(uid, u, run, zone, arg)
         elif phase == "node" and act == "c" and node.get("kind") == "chest" and arg in ("o", "b", "x"):
             log = adv_resolve_chest(uid, u, run, zone, arg)
         elif phase == "final" and act in ("b", "v") and node.get("kind") == ("boss" if act == "b" else "vault") \
@@ -9677,7 +10229,8 @@ def abyss_overview(uid):
             lines += ["", f"⚠️ نگهبان این طبقه: {boss[1]} <b>{boss[0]}</b>", f"❤️ جان: {state['hp']:,}/{state['max_hp']:,}", "برای نبرد بنویس: حمله پرتگاه"]
         else:
             lines += ["", f"👁️ دروازه‌ی نگهبان {boss[0]} در این طبقه منتظر توست.", "برای آغاز نبرد بنویس: حمله پرتگاه"]
-    lines += ["", "<b>فرمان‌ها</b>", "• استخراج — جست‌وجوی منابع و رازها", "• حمله پرتگاه — نبرد با نگهبان طبقه",
+    lines += ["", "<b>فرمان‌ها</b>", "• استخراج — جست‌وجوی منابع و رازها", "• حمله پرتگاه — نبرد نوبتی با نگهبان (Extreme)", "• نبرد نگهبان — شکار غنیمت کمیاب از نگهبانان شکست‌خورده",
+              "• رتبه پرتگاه  |  راهنمای پرتگاه — رتبه‌بندی و آموزش نبرد",
               "• کیسه پرتگاه — دیدن منابع", "• ابزار پرتگاه — وضعیت کلنگ", "• تعمیر کلنگ — تعمیر ابزار"]
     return "\n".join(lines)
 
@@ -9701,6 +10254,7 @@ async def cmd_abyss_mine(update, ctx, args):
     now = time.time()
     error = None
     result = None
+    encounter = None
     with tx():
         a = abyss_player(uid)
         lvl = level_of(u["xp"])
@@ -9711,6 +10265,8 @@ async def cmd_abyss_mine(update, ctx, args):
             error = "👑 تو پرتگاه را فتح کرده‌ای؛ این پایان افسانه‌ی توست."
         elif a["floor"] in ABYSS_BOSSES:
             error = "👁️ راه پیشروی بسته است؛ ابتدا با نگهبان این طبقه روبه‌رو شو: «حمله پرتگاه»."
+        elif ab_active(uid):
+            error = "⚔️ دشمنی سر راهت است! اول با او بجنگ یا فرار کن (دکمه‌های پیام نبرد؛ یا بنویس: حمله پرتگاه)."
         else:
             left = max(0, ABYSS_MINE_COOLDOWN - (now - a["last_mine"]))
             if left:
@@ -9739,6 +10295,7 @@ async def cmd_abyss_mine(update, ctx, args):
                 db.execute("UPDATE abyss_players SET floor=?,progress=?,deepest=MAX(deepest,?) WHERE user_id=?",
                            (next_floor,progress,next_floor,uid))
                 grant_xp(uid, 2 + floor // 8)
+                encounter = ab_maybe_encounter(uid, user_by_id(uid), floor)
                 result = (floor, stone, iron, crystal, shard, core, artifact, next_floor, a["energy"]-1, a["durability"]-1)
     if error:
         return await update.message.reply_text(error)
@@ -9758,91 +10315,857 @@ async def cmd_abyss_mine(update, ctx, args):
             lines += ["", f"🚨 <b>نگهبان طبقه ظاهر شد: {ABYSS_BOSSES[next_floor][1]} {ABYSS_BOSSES[next_floor][0]}</b>", "برای آغاز نبرد بنویس: حمله پرتگاه"]
     lines += ["", f"⚡ انرژی باقی‌مانده: {energy}/{ABYSS_ENERGY_MAX} | ⛏ دوام: {durability}/30"]
     await update.message.reply_text("\n".join(lines), parse_mode="HTML")
+    if encounter:
+        text, kb = ab_view(encounter, uid)
+        await update.message.reply_text(text, reply_markup=kb, parse_mode="HTML")
+
+# ============================== v14: پرتگاه Extreme — موتور مبارزه ==============================
+# موتور نوبتی کاملاً مستقل از دیتابیس و تلگرام است (تابع‌های خالص روی یک dict) تا هم تست‌پذیر باشد هم حالتش
+# در جدول v14_abyss_fight ذخیره شود و بعد از ری‌استارت ادامه پیدا کند.
+AB_FIGHT_TTL = 3600           # نبرد رهاشده بعد از این‌مدت خودکار «فرار» حساب می‌شود
+AB_BOSS_ENERGY = 2            # هزینه‌ی انرژی شروع نبرد با نگهبان
+AB_REMATCH_ENERGY = 3         # هزینه‌ی انرژی نبرد مجدد با نگهبان
+AB_REMATCH_DAILY = 3          # حداکثر نبرد مجدد «پاداش‌دار» در روز
+AB_MAX_TURNS = 40             # بعد از این‌همه نوبت، خستگی غالب می‌شود و نبرد با شکست تمام می‌شود
+AB_POTS_PER_FIGHT = 2
+AB_TYPES = {"phys": "⚔️ فیزیکی", "pierce": "🎯 نفوذی", "arcane": "🔮 آرکان", "acid": "☣️ اسید"}
+CLASS_DTYPE = {"warrior": "phys", "mage": "arcane", "hunter": "pierce", "ninja": "phys", "alchemist": "acid"}
+# مهارت ویژه‌ی هر کلاس: (ایموجی، نام، کول‌داون نوبتی، توضیح)
+AB_SKILLS = {
+    "warrior": ("🛡", "ضربه‌ی سپرشکن", 4, "۱.۶× آسیب و حریف یک نوبت گیج می‌شود"),
+    "mage": ("🌪", "طوفان آرکان", 4, "۲.۳× آسیب آرکان؛ زره و سپر دشمن را نادیده می‌گیرد"),
+    "hunter": ("🎯", "تیر نشان‌دار", 5, "۱.۳× آسیب؛ ۳ نوبت آسیب بیشتر (+۳۵٪) به هدف"),
+    "ninja": ("🌑", "گام سایه", 4, "از حمله‌ی بعدی کاملاً جاخالی می‌دهی و ۱.۵× ضدحمله می‌زنی"),
+    "alchemist": ("⚗️", "بمب اسید", 4, "۱.۱× آسیب اسید و ۴ نوبت سوزش زهر"),
+}
+AB_SKILL_DEFAULT = ("💥", "ضربه‌ی نیرومند", 4, "۱.۵× آسیب")
+# حرکات دشمن: کلید -> (نام، ضریب آسیب، ویژگی‌ها)
+AB_MOVES = {
+    "hit": ("ضربه", 1.0, {}),
+    "claw": ("چنگ‌زدن", 0.85, {}),
+    "heavy": ("ضربه‌ی کوبنده", 1.9, {"tele": 1}),
+    "quake": ("لرزش زمین", 1.25, {"guard_pen": 0.5}),
+    "poison": ("نیش زهرآلود", 0.65, {"dot": (3, 0.20, "☠️ مسموم")}),
+    "burn": ("نفس سوزان", 0.85, {"dot": (2, 0.28, "🔥 سوختگی")}),
+    "drain": ("بلعیدن جان", 0.9, {"drain": 0.6}),
+    "blind": ("ظلمت", 0.55, {"blind": 1}),
+    "silence": ("غرش فلج‌کننده", 0.6, {"silence": 1}),
+    "fortify": ("سپرسازی", 0.0, {"shield": 0.09}),
+    "enrage": ("خشم", 0.0, {"enrage": 3}),
+    "decree": ("فرمان پرتگاه", 2.4, {"tele": 1}),
+}
+# دشمنان عادی: key -> (ایموجی، نام، ضریب جان، ضریب حمله، دفاع، مقاومت/ضعف، [(حرکت، وزن)])
+_R = lambda **k: k
+AB_BANDS = [
+    (9, "دهانه تا قبرستان غول‌ها", {
+        "bat": ("🦇", "خفاش غارنشین", 0.8, 0.85, 0.0, _R(phys=1.0, pierce=1.2), [("claw", 6), ("poison", 2)]),
+        "spd": ("🕷", "عنکبوت تاریک", 0.9, 0.95, 0.0, _R(acid=1.2), [("hit", 4), ("poison", 4)]),
+        "gol": ("🪨", "گولم شن‌زار", 1.35, 0.9, 0.18, _R(phys=0.8, arcane=1.3), [("hit", 5), ("heavy", 2)]),
+        "ske": ("💀", "اسکلت معدنچی", 1.0, 1.0, 0.05, _R(phys=0.9, acid=1.25), [("hit", 5), ("claw", 3)]),
+    }),
+    (19, "شکاف آهنین تا تخت‌گاه", {
+        "chn": ("⛓", "نگهبان زنجیری", 1.2, 1.0, 0.12, _R(acid=1.3, pierce=0.9), [("hit", 4), ("silence", 2), ("heavy", 2)]),
+        "rob": ("🔩", "غول آهن‌زنگ‌زده", 1.4, 1.05, 0.2, _R(acid=1.4, phys=0.8), [("hit", 4), ("heavy", 3)]),
+        "rat": ("🐀", "موش‌غول آهن‌خوار", 0.85, 1.1, 0.0, _R(pierce=1.2), [("claw", 5), ("poison", 3)]),
+        "fur": ("🔥", "روح کوره‌ی خاموش", 1.0, 1.1, 0.0, _R(phys=0.7, arcane=1.3), [("burn", 4), ("hit", 3)]),
+    }),
+    (29, "دریای کریستال‌ها", {
+        "gen": ("💠", "جن کریستالی", 1.1, 1.1, 0.0, _R(arcane=0.7, phys=1.3), [("hit", 4), ("blind", 2), ("heavy", 2)]),
+        "eye": ("🧿", "دیده‌بان بلورین", 1.0, 1.15, 0.05, _R(pierce=1.3, arcane=0.8), [("blind", 3), ("hit", 4)]),
+        "gua": ("🗿", "نگهبان تخت‌گاه", 1.6, 1.0, 0.22, _R(acid=1.3, phys=0.85), [("hit", 4), ("heavy", 3), ("fortify", 1)]),
+        "scr": ("🦂", "عقرب بلورین", 0.9, 1.2, 0.0, _R(pierce=1.1), [("poison", 4), ("claw", 4)]),
+    }),
+    (39, "قلمرو سایه‌ها و دالان استخوانی", {
+        "wra": ("👻", "شبح بی‌چهره", 0.9, 1.2, 0.0, _R(phys=0.6, pierce=0.7, arcane=1.4, acid=1.2), [("drain", 4), ("blind", 2), ("hit", 2)]),
+        "bon": ("🦴", "غول استخوانی", 1.5, 1.1, 0.15, _R(pierce=1.3, phys=0.85), [("hit", 4), ("heavy", 3)]),
+        "vam": ("🧛", "خون‌آشام تاریکی", 1.1, 1.2, 0.0, _R(arcane=1.2, acid=1.2), [("drain", 5), ("claw", 3)]),
+        "web": ("🕸", "ملکه‌ی تار", 1.2, 1.15, 0.05, _R(acid=1.3, phys=1.0), [("poison", 4), ("silence", 2), ("heavy", 1)]),
+    }),
+    (50, "آشیانه‌ی تباهی تا تاجگاه", {
+        "mag": ("🌋", "اهریمن گدازه", 1.4, 1.25, 0.1, _R(acid=1.3, arcane=0.8), [("burn", 4), ("heavy", 3)]),
+        "dra": ("🐲", "نوزاد اژدهای تباهی", 1.3, 1.25, 0.1, _R(arcane=1.2, phys=0.9), [("burn", 3), ("hit", 3), ("enrage", 1)]),
+        "kni": ("☠️", "شوالیه‌ی بی‌پایان", 1.6, 1.2, 0.2, _R(pierce=1.3, phys=0.8), [("hit", 4), ("heavy", 3), ("fortify", 1)]),
+        "hor": ("👁", "چشم هراس", 1.0, 1.3, 0.0, _R(phys=1.2, arcane=0.8), [("blind", 3), ("silence", 2), ("drain", 3)]),
+    }),
+]
+AB_ELITE_HP, AB_ELITE_ATK = 1.7, 1.3
+AB_ENEMY_HPK, AB_ENEMY_ATKK = 4.0, 0.1562       # مقیاس‌ها (نسبت به بازیکن «معمولیِ» همان طبقه)؛ با شبیه‌سازی تنظیم شده‌اند
+# باس‌ها: جان و حمله بر حسب ضریب «بازیکن معمولی همان طبقه»
+AB_BOSS_DEF = {
+    10: dict(emoji="🪨", name="سنگ‌خوار باستانی", hpk=10.8, atkk=0.1689, ed=0.10, res=_R(phys=0.91, pierce=1.06, arcane=1.03, acid=1.23),
+             thr=[(0.5, 2)], intro="زمین زیر پایت می‌لرزد؛ دیوارهای قبرستان غول‌ها کنار می‌روند و موجودی از جنس کوه بیدار می‌شود...",
+             win="سنگ‌خوار فرو ریخت و غباری از هزاران سال سکوت برخاست.", lose="سنگ‌خوار تو را مثل ذره‌ای غبار از تالار بیرون انداخت.",
+             phases={1: [("hit", 5), ("heavy", 2)], 2: [("hit", 3), ("heavy", 3), ("quake", 3)]},
+             p_text={2: "💥 پوسته‌ی سنگی ترک خورد؛ سنگ‌خوار خشمگین‌تر و بی‌پناه‌تر شد!"}),
+    20: dict(emoji="⚙️", name="پادشاه آهنین", hpk=10.83, atkk=0.2456, ed=0.08, res=_R(phys=0.9, pierce=0.99, arcane=1.1, acid=1.3),
+             thr=[(0.5, 2)], intro="چرخ‌دنده‌های تختگاه به حرکت درمی‌آیند و پادشاهی از آهن و کینه بر تخت راست می‌شود...",
+             win="تاج آهنین از سر پادشاه افتاد و زنجیرهای تخت‌گاه برای همیشه خاموش شدند.", lose="پادشاه آهنین با یک اشاره‌ی زنجیر، تو را از تخت‌گاه راند.",
+             phases={1: [("hit", 4), ("heavy", 2), ("silence", 2)], 2: [("hit", 3), ("heavy", 3), ("silence", 2), ("enrage", 1)]},
+             p_text={2: "🔥 کوره‌ی درون پادشاه شعله‌ور شد؛ حالا زنجیرها و خشمش دوچندان است!"}),
+    30: dict(emoji="🌑", name="سایه‌بلع", hpk=11.99, atkk=0.1984, ed=0.0, res=_R(phys=0.99, pierce=0.89, arcane=1.06, acid=1.16),
+             thr=[(0.5, 2)], intro="روشنایی یکی‌یکی خاموش می‌شود؛ از دل تاریکی، دهانی بی‌انتها به سویت باز می‌شود...",
+             win="سایه‌بلع پراکنده شد و برای نخستین بار در قلمرو سایه‌ها نوری روشن شد.", lose="سایه‌بلع تو را بلعید و فقط پژواکی از فریادت ماند.",
+             phases={1: [("hit", 3), ("drain", 3), ("blind", 2)], 2: [("drain", 4), ("blind", 3), ("heavy", 2)]},
+             p_text={2: "🌌 شب مطلق! سایه‌بلع با تاریکی یکی شد و جانِ ربوده‌شده را پس نمی‌دهد."}),
+    40: dict(emoji="🐉", name="اژدهای تباهی", hpk=16.38, atkk=0.145, ed=0.10, res=_R(phys=0.88, pierce=1.04, arcane=1.07, acid=1.24),
+             thr=[(0.6, 2), (0.25, 3)], intro="آشیانه از گرما می‌سوزد؛ دو چشم مذاب در تاریکی باز می‌شوند و غرشی کوه‌ها را می‌لرزاند...",
+             win="اژدهای تباهی با غرشی واپسین فرو افتاد و آتش آشیانه برای همیشه سرد شد.", lose="اژدهای تباهی تو را در شعله‌ای فرو برد؛ فقط خاکستر ماند.",
+             phases={1: [("hit", 3), ("burn", 3), ("heavy", 2)], 2: [("burn", 3), ("heavy", 3), ("silence", 2), ("hit", 2)],
+                     3: [("burn", 3), ("heavy", 4), ("hit", 2)]},
+             p_text={2: "🔥 زره‌ی شعله‌ور اژدها بیدار شد؛ ضربات سردتر از همیشه بر آن می‌نشینند!",
+                     3: "💢 اژدها در آستانه‌ی مرگ دیوانه شد؛ هر حمله‌اش اکنون سنگین‌تر است!"}),
+    50: dict(emoji="👑", name="امپراتور پرتگاه", hpk=13.79, atkk=0.1702, ed=0.08, res=_R(phys=0.9, pierce=1.02, arcane=1.08, acid=1.22),
+             thr=[(0.66, 2), (0.33, 3)], intro="تاجگاه ابدی در سکوتی مطلق فرو می‌رود... و بر تختی از استخوان‌ها، فرمانروای پرتگاه چشم می‌گشاید.",
+             win="امپراتور پرتگاه فرو ریخت و تاجش روی سنگ‌های تاجگاه غلتید. پرتگاه برای نخستین‌بار تو را «پادشاه» نامید.",
+             lose="امپراتور با یک فرمان، تو را از تاجگاه بیرون راند؛ پرتگاه هنوز فاتح خود را برنگزیده است.",
+             phases={1: [("hit", 3), ("drain", 2), ("heavy", 2), ("silence", 1)], 2: [("hit", 2), ("drain", 3), ("heavy", 3), ("blind", 2)],
+                     3: [("decree", 3), ("drain", 3), ("heavy", 3), ("blind", 2)]},
+             p_text={2: "👑 تاج باستانی بیدار شد؛ بخشی از نیروی ضربات تو به خودت برمی‌گردد!",
+                     3: "🌌 فاز نهایی! امپراتور با قلب پرتگاه یکی شد؛ تاریکی از او محافظت می‌کند و جان می‌گیرد."}),
+}
+AB_CLASS_ATK = {"warrior": 1.0, "mage": 0.627, "hunter": 0.796, "ninja": 1.118, "alchemist": 0.631}   # با شبیه‌سازی هم‌تراز شده
+AB_CLASS_TAKEN = {"warrior": 1.0, "mage": 0.69, "hunter": 0.66, "ninja": 1.0, "alchemist": 0.86}   # ضریب آسیب دریافتی (هم‌ترازسازی کلاس‌ها)
+AB_FLAVOR_KILL = ["⚔️ {n} با ناله‌ای در تاریکی فرو رفت.", "💥 ضربه‌ی آخر بر {n} نشست و دیگر برنخاست.",
+                  "🔥 {n} در برابر تو زانو زد.", "🌑 پرتگاه یکی دیگر از فرزندانش را از دست داد: {n}."]
+AB_FLAVOR_LOSE = ["💀 زانوهایت خم شد و تاریکی همه‌چیز را بلعید...", "🩸 جانت تمام شد؛ پرتگاه این‌بار برنده بود.",
+                  "☠️ ضربه‌ی آخر نشست و صداها یکی‌یکی خاموش شدند...", "🕯 نور مشعلت لرزید و خاموش شد."]
+AB_APPEAR = ["🕯 سایه‌ای از دل دیوار جدا شد:", "👁 چشمانی در تاریکی درخشید:", "🦇 صدای قدم‌هایی نزدیک شد:",
+             "🌫 غبار کنار رفت و رو‌به‌رویت ایستاد:"]
+
+
+def ab_band_index(floor):
+    for i, (mx, _n, _e) in enumerate(AB_BANDS):
+        if floor <= mx:
+            return i
+    return len(AB_BANDS) - 1
+
+
+def ab_enemy_static(s):
+    """اطلاعات ثابت دشمن (از روی کلید) — در state ذخیره نمی‌شود تا حجم کم بماند و با تغییر تنظیمات ناسازگار نشود."""
+    if s["bkey"]:
+        b = AB_BOSS_DEF[s["bkey"]]
+        return dict(emoji=b["emoji"], name=b["name"], res=b["res"], moves=b["phases"])
+    e = AB_BANDS[ab_band_index(s["floor"])][2][s["ekey"]]
+    return dict(emoji=e[0], name=e[1], res=e[5], moves={1: e[6]})
+
+
+# ---------- مقیاس «بازیکن معمولی» هر طبقه (مبنای تنظیم تعادل؛ تجهیزات بهتر = برتری واقعی) ----------
+def ab_typ_level(floor):
+    return abyss_required_level(floor)
+
+
+def ab_profile_from(lvl, cls, weapon, armor, race_def=0.0, race_dmg=1.0, pet_def=0.0):
+    """ویژگی‌های مبارزه‌ی بازیکن از لول/کلاس/تجهیزات. مستقل از دیتابیس (برای تست و شبیه‌سازی)."""
+    p_max = int((95 + lvl * 7 + armor * 2.0))
+    atk = (12 + lvl * 2.0 + weapon * 1.5) * race_dmg * AB_CLASS_ATK.get(cls, 1.0)
+    red = min(0.65, armor / 170 + (0.08 if cls == "warrior" else 0.0) + race_def + pet_def)
+    return dict(lvl=lvl, cls=cls, pm=p_max, pa=atk, pr=red, tk=AB_CLASS_TAKEN.get(cls, 1.0),
+                pc=0.10 + (0.08 if cls == "hunter" else 0.12 if cls == "ninja" else 0.0),
+                pd=0.04 + (0.10 if cls == "ninja" else 0.0), dt=CLASS_DTYPE.get(cls, "phys"))
+
+
+def ab_typical(floor, cls="warrior"):
+    L = ab_typ_level(floor)
+    return ab_profile_from(L, cls, min(30, int(L * 1.05)), min(44, int(L * 1.35)))
+
+
+def ab_new_state(prof, floor, kind, ekey=None, elite=False, boss_hp=None, pots=None, rng=random):
+    """ساخت حالت نبرد. boss_hp: جان فعلیِ باس (برای ادامه‌ی نبرد قبلی)."""
+    typ = ab_typical(floor, "warrior")          # مبنای مقیاس: بازیکن مرجع (ضریب کلاس ۱)، نه کلاس خودِ بازیکن
+    if kind in ("boss", "rematch"):
+        b = AB_BOSS_DEF[floor]
+        em = int(typ["pa"] * b["hpk"])
+        ea = typ["pm"] * b["atkk"]
+        ed, bkey = b["ed"], floor
+        eh = em if boss_hp is None else max(1, min(em, int(boss_hp)))
+        if kind == "rematch":
+            em = int(em * 0.85)
+            eh = em
+    else:
+        e = AB_BANDS[ab_band_index(floor)][2][ekey]
+        em = int(typ["pa"] * AB_ENEMY_HPK * e[2] * (AB_ELITE_HP if elite else 1.0))
+        ea = typ["pm"] * AB_ENEMY_ATKK * e[3] * (AB_ELITE_ATK if elite else 1.0) * (1.0 + max(0.0, 0.55 * (1 - floor / 45)))   # طبقه‌های بالا نسبت به بازیکن معمولی‌شان نیرومندترند
+        ed, bkey, eh = e[4], 0, em
+    s = dict(v=1, floor=floor, kind=kind, ekey=ekey or "", elite=bool(elite), bkey=bkey,
+             eh=eh, em=em, ea=ea, ed=ed, ph=1, en="hit", last="", enr=0, esh=0, est=0, emk=0,
+             epo=[0, 0], potion_used="", hp=prof["pm"], pm=prof["pm"], pa=prof["pa"], pr=prof["pr"], tk=prof.get("tk", 1.0), pc=prof["pc"], pd=prof["pd"],
+             cls=prof["cls"], dt=prof["dt"], cd=0, sil=0, bl=0, pdot=[0, 0], grd=False, dg=False,
+             pots=dict(pots or {}), pu=0, turn=1, dealt=0, taken=0, log=[], hits=0)
+    s["ph"] = ab_phase_of(s)
+    s["en"] = ab_pick_move(s, rng)
+    return s
+
+
+def ab_phase_of(s):
+    if not s["bkey"]:
+        return 1
+    ph, frac = 1, s["eh"] / max(1, s["em"])
+    for th, n in AB_BOSS_DEF[s["bkey"]]["thr"]:
+        if frac <= th:
+            ph = n
+    return ph
+
+
+def ab_pick_move(s, rng):
+    st = ab_enemy_static(s)
+    table = st["moves"].get(s["ph"]) or st["moves"][max(st["moves"])]
+    opts = []
+    for mv, w in table:
+        if mv in ("heavy", "decree") and s["last"] in ("heavy", "decree"):
+            continue                      # هیچ‌وقت دو حمله‌ی سنگین پشت‌سرهم
+        if mv == "fortify" and s["esh"] > 0:
+            continue
+        if mv == "enrage" and s["enr"] > 0:
+            continue
+        opts.append((mv, w))
+    if not opts:
+        opts = [("hit", 1)]
+    return rng.choices([m for m, _ in opts], [w for _, w in opts])[0]
+
+
+def ab_skill_of(s):
+    return AB_SKILLS.get(s["cls"], AB_SKILL_DEFAULT)
+
+
+def ab_incoming_mod(s, dt):
+    """ضریب‌ها و قوانین اختصاصی باس‌ها روی آسیبی که بازیکن می‌زند. خروجی: (ضریب، یادداشت)."""
+    b, ph, note, m = s["bkey"], s["ph"], "", 1.0
+    if b == 10 and ph == 1 and dt in ("phys", "pierce"):
+        m, note = 0.80, "🪨 پوسته‌ی سنگی بخشی از ضربه را دفع کرد."
+    elif b == 20 and s["turn"] % 3 == 0:
+        m, note = 0.5, "🛡 سپر آهنین فعال است؛ نیمی از ضربه مهار شد."
+    elif b == 40 and ph == 2 and dt in ("phys", "pierce"):
+        m, note = 0.80, "🔥 زره‌ی شعله‌ور بخشی از آسیب را جذب کرد."
+    elif b == 40 and ph == 3:
+        m = 1.1
+    elif b == 50 and ph == 2:
+        m, note = 0.85, "👑 تاج امپراتور نیروی ضربه را پس می‌زند."
+    elif b == 50 and ph >= 3:
+        m, note = 0.74, "🌌 قلب پرتگاه از امپراتور محافظت می‌کند."
+    return m, note
+
+
+def ab_player_hit(s, mult, rng, dt=None, ignore_def=False, lines=None):
+    """یک ضربه‌ی بازیکن به دشمن؛ آسیب نهایی را برمی‌گرداند و حالت را به‌روز می‌کند."""
+    lines = lines if lines is not None else []
+    dt = dt or s["dt"]
+    st = ab_enemy_static(s)
+    if s["bl"] > 0 and rng.random() < 0.28:
+        lines.append("🌫 ظلمت دیدت را گرفت و ضربه به خطا رفت!")
+        return 0
+    if s["bkey"] == 30 and dt in ("phys", "pierce") and s["emk"] <= 0 and rng.random() < 0.18:
+        lines.append("🌑 سایه‌بلع به دود تبدیل شد و ضربه از آن گذشت!")
+        return 0
+    res = st["res"].get(dt, 1.0)
+    dmg = s["pa"] * mult * rng.uniform(0.9, 1.1) * res
+    if not (ignore_def or dt == "arcane"):
+        dmg *= (1 - s["ed"])
+    crit = rng.random() < s["pc"]
+    if crit:
+        dmg *= 1.8
+    if s["emk"] > 0:
+        dmg *= 1.35
+    mm, note = ab_incoming_mod(s, dt)
+    dmg = max(1, int(dmg * mm))
+    if s["esh"] > 0:
+        ab = min(s["esh"], dmg)
+        s["esh"] -= ab
+        dmg -= ab
+    s["eh"] = max(0, s["eh"] - dmg)
+    s["dealt"] += dmg
+    s["hits"] += 1
+    tag = "🔥 ضربه‌ی بحرانی! " if crit else ""
+    rs = " (ضعف دشمن ✨)" if res >= 1.2 else " (مقاوم 🛡)" if res <= 0.8 else ""
+    lines.append(f"{tag}💥 {dmg:,} آسیب{rs}" + (f"\n   {note}" if note else ""))
+    if s["bkey"] == 50 and s["ph"] == 2 and dmg > 0:
+        back = max(1, int(dmg * 0.07))
+        s["hp"] = max(0, s["hp"] - back)
+        lines.append(f"   🪞 تاج {back} آسیب به خودت برگرداند.")
+    return dmg
+
+
+def ab_enemy_hit(s, mult, rng, lines, guard_pen=0.0):
+    """یک ضربه‌ی دشمن به بازیکن؛ آسیب را برمی‌گرداند."""
+    if s["dg"]:
+        lines.append("🌑 جاخالی دادی و ضربه به هیچ برخورد کرد!")
+        return -1
+    if rng.random() < s["pd"]:
+        lines.append("💨 به‌موقع جاخالی دادی!")
+        return 0
+    raw = s["ea"] * mult * rng.uniform(0.9, 1.1) * (1.25 if s["enr"] > 0 else 1.0)
+    if s["bkey"] == 40 and s["ph"] == 3:
+        raw *= 1.2
+    g = (0.35 + guard_pen) if s["grd"] else 1.0
+    dmg = max(1, int(raw * (1 - s["pr"]) * min(1.0, g) * s.get("tk", 1.0)))
+    s["hp"] = max(0, s["hp"] - dmg)
+    s["taken"] += dmg
+    return dmg
+
+
+def ab_class_skill(s, rng, lines):
+    sk = ab_skill_of(s)
+    cls = s["cls"]
+    tag = f"{sk[0]} <b>{sk[1]}</b>!"
+    if cls == "mage":
+        lines.append(tag)
+        ab_player_hit(s, 2.3, rng, "arcane", True, lines)
+    elif cls == "hunter":
+        lines.append(tag)
+        ab_player_hit(s, 1.3, rng, None, False, lines)
+        s["emk"] = 4
+    elif cls == "ninja":
+        lines.append(tag + " سایه‌وار محو می‌شوی...")
+        s["dg"] = True
+    elif cls == "alchemist":
+        lines.append(tag)
+        ab_player_hit(s, 1.1, rng, "acid", False, lines)
+        s["epo"] = [4, max(1, int(s["pa"] * 0.45))]
+    elif cls == "warrior":
+        lines.append(tag)
+        ab_player_hit(s, 1.6, rng, None, False, lines)
+        s["est"] = 1
+    else:
+        lines.append(tag)
+        ab_player_hit(s, 1.5, rng, None, False, lines)
+    s["cd"] = sk[2]
+
+
+def ab_enemy_turn(s, rng, lines):
+    st = ab_enemy_static(s)
+    name = f"{st['emoji']} {st['name']}"
+    if s["est"] > 0:
+        s["est"] -= 1
+        lines.append(f"💫 {name} گیج است و فرصت حمله ندارد.")
+        s["last"] = ""
+        return
+    mv = s["en"]
+    label, mult, fx = AB_MOVES[mv]
+    s["last"] = mv
+    if "shield" in fx:
+        s["esh"] = int(s["em"] * fx["shield"])
+        lines.append(f"🛡 {name} «{label}» کرد و سپری به قدرت {s['esh']:,} ساخت.")
+        return
+    if "enrage" in fx:
+        s["enr"] = fx["enrage"] + 1
+        lines.append(f"💢 {name} «{label}» کرد؛ ۳ نوبت خشمگین‌تر است!")
+        return
+    dmg = ab_enemy_hit(s, mult, rng, lines, fx.get("guard_pen", 0.0))
+    if dmg == -1:
+        s["pcounter"] = True
+        return
+    if dmg == 0:
+        return
+    gtag = " 🛡(سپر)" if s["grd"] else ""
+    lines.append(f"🩸 {name} «{label}» زد: -{dmg:,} جان{gtag}")
+    if "dot" in fx and dmg > 0:
+        t, k, nm = fx["dot"]
+        s["pdot"] = [t, max(1, int(s["ea"] * k * (1 - s["pr"])))]
+        lines.append(f"   {nm} شدی ({t} نوبت)")
+    if "blind" in fx:
+        s["bl"] = fx["blind"] + 1
+        lines.append("   🌫 دیدت تار شد! (۱ نوبت: احتمال خطا)")
+    if "silence" in fx:
+        s["sil"] = fx["silence"] + 1
+        lines.append("   🔇 مهارتت قفل شد! (۱ نوبت)")
+    if "drain" in fx:
+        heal = int(dmg * fx["drain"])
+        s["eh"] = min(s["em"], s["eh"] + heal)
+        lines.append(f"   🩸 {name} {heal:,} جان از تو مکید.")
+
+
+def ab_phase_update(s, lines):
+    new = ab_phase_of(s)
+    if new > s["ph"]:
+        s["ph"] = new
+        txt = AB_BOSS_DEF[s["bkey"]]["p_text"].get(new)
+        if txt:
+            lines.append(f"\n{txt}\n")
+        return True
+    return False
+
+
+def ab_round(s, action, rng=random):
+    """یک دور کامل (حرکت بازیکن + پاسخ دشمن + پایان نوبت). خروجی: (نتیجه، خطوط) که نتیجه یکی از
+    None | win | lose | flee | invalid است. در حالت invalid هیچ چیز از state تغییر نمی‌کند."""
+    lines = []
+    if action not in ("a", "k", "g", "p1", "p2", "f"):
+        return "invalid", ["این حرکت معتبر نیست."]
+    if action == "k" and (s["cd"] > 0 or s["sil"] > 0):
+        return "invalid", ["مهارتت هنوز آماده نیست." if s["cd"] > 0 else "مهارتت قفل شده است."]
+    if action in ("p1", "p2"):
+        if s["pots"].get(action, 0) <= 0:
+            return "invalid", ["این معجون را نداری."]
+        if s["pu"] >= AB_POTS_PER_FIGHT:
+            return "invalid", [f"در هر نبرد فقط {AB_POTS_PER_FIGHT} معجون می‌توانی بنوشی."]
+        if s["hp"] >= s["pm"]:
+            return "invalid", ["جانت پر است."]
+    s["grd"], s["pcounter"], s["potion_used"] = False, False, ""
+    # شروع نوبت: سوزش‌ها
+    if s["pdot"][0] > 0:
+        s["hp"] = max(0, s["hp"] - s["pdot"][1])
+        s["taken"] += s["pdot"][1]
+        s["pdot"][0] -= 1
+        lines.append(f"☠️ زهر/سوختگی: -{s['pdot'][1]} جان")
+    if s.get("epo") and s["epo"][0] > 0:
+        d = s["epo"][1]
+        s["eh"] = max(0, s["eh"] - d)
+        s["dealt"] += d
+        s["epo"][0] -= 1
+        lines.append(f"☣️ سوزش اسید: {d:,} آسیب به دشمن")
+    if s["hp"] <= 0:
+        return "lose", lines
+    if s["eh"] <= 0:
+        return "win", lines
+    # حرکت بازیکن
+    if action == "a":
+        ab_player_hit(s, 1.0, rng, None, False, lines)
+    elif action == "k":
+        ab_class_skill(s, rng, lines)
+    elif action == "g":
+        s["grd"] = True
+        heal = int(s["pm"] * 0.04)
+        s["hp"] = min(s["pm"], s["hp"] + heal)
+        s["cd"] = max(0, s["cd"] - 1)
+        lines.append(f"🛡 سپر گرفتی (−۶۵٪ آسیب این نوبت) و {heal} جان نفس تازه کردی.")
+    elif action in ("p1", "p2"):
+        base = 0.35 if action == "p1" else 0.60
+        heal = int(s["pm"] * base * (1.35 if s["cls"] == "alchemist" else 1.0))
+        heal = min(heal, s["pm"] - s["hp"])
+        s["hp"] += heal
+        s["pots"][action] -= 1
+        s["pu"] += 1
+        s["potion_used"] = action
+        lines.append(f"🧪 معجون نوشیدی: +{heal} جان")
+    elif action == "f":
+        ch = (0.55 if not s["bkey"] else 0.30) + (0.2 if s["cls"] == "ninja" else 0.0)
+        if rng.random() < ch:
+            return "flee", ["🏃 از تاریکی گریختی و جان سالم به در بردی."]
+        lines.append("🏃 فرار ناموفق بود!")
+    if s["eh"] <= 0:
+        ab_phase_update(s, lines)
+        return "win", lines
+    ab_phase_update(s, lines)
+    # پاسخ دشمن
+    ab_enemy_turn(s, rng, lines)
+    if s.get("pcounter"):
+        ab_player_hit(s, 1.5, rng, None, False, lines)
+        s["dg"] = False
+        if s["eh"] <= 0:
+            return "win", lines
+    s["dg"] = False                      # جاخالیِ گام سایه فقط برای همین نوبت است
+    if s["hp"] <= 0:
+        return "lose", lines
+    # قوانین پایان نوبت
+    b = s["bkey"]
+    if b == 30 and s["ph"] >= 1 and s["turn"] % 4 == 0:
+        heal = max(1, int(s["em"] * 0.04))
+        s["eh"] = min(s["em"], s["eh"] + heal)
+        lines.append(f"🌑 سایه‌بلع از تاریکی نیرو گرفت: +{heal:,} جان")
+    if b == 50 and s["ph"] >= 3:
+        heal = max(1, int(s["em"] * 0.008))
+        s["eh"] = min(s["em"], s["eh"] + heal)
+    for k in ("bl", "sil", "enr", "emk"):
+        if s[k] > 0:
+            s[k] -= 1
+    if s["cd"] > 0 and action != "g":
+        s["cd"] -= 1
+    s["turn"] += 1
+    s["en"] = ab_pick_move(s, rng)
+    if s["turn"] > AB_MAX_TURNS:
+        lines.append("⌛ نیرویت تمام شد و خستگی غلبه کرد...")
+        return "lose", lines
+    return None, lines
+
+
+# ============================== v14: پرتگاه Extreme — لایه‌ی بازی (دیتابیس، پاداش، دکمه‌ها، دستورها) ==============================
+def ab_profile(uid, u):
+    """ویژگی‌های مبارزه‌ی واقعی بازیکن: لول، کلاس، سلاح/زره‌ی فعال (با تقویت)، نژاد و همراه."""
+    return ab_profile_from(level_of(u["xp"]), u["cls"], best_power(uid, "weapon"), best_power(uid, "armor"),
+                           race_mod(uid, "def"), race_mod(uid, "dmg"), pet_bonus(uid, "defense") / 100)
+
+
+def ab_pots(uid):
+    return {"p1": min(AB_POTS_PER_FIGHT, qty(uid, "potion")), "p2": min(AB_POTS_PER_FIGHT, qty(uid, "potion2"))}
+
+
+def ab_fight_row(uid):
+    r = db.execute("SELECT * FROM v14_abyss_fight WHERE user_id=?", (uid,)).fetchone()
+    return (r, json.loads(r["state"])) if r else None
+
+
+def ab_save_boss_hp(uid, s, regen=0.0):
+    """جان باس بین تلاش‌ها حفظ می‌شود؛ بعد از شکست بازیکن، نیمی از آسیب واردشده ترمیم می‌شود (Extreme)."""
+    hp = min(s["em"], s["eh"] + int(s["dealt"] * regen))
+    db.execute("INSERT INTO abyss_boss_state(user_id,floor,hp,max_hp,phase,hits,created) VALUES(?,?,?,?,?,?,?) "
+               "ON CONFLICT(user_id,floor) DO UPDATE SET hp=excluded.hp,max_hp=excluded.max_hp,phase=excluded.phase,hits=excluded.hits",
+               (uid, s["floor"], max(1, hp), s["em"], ab_phase_of(dict(s, eh=hp)), s["hits"], time.time()))
+
+
+def ab_close(uid, s, outcome):
+    """بستن نبرد بدون پاداش (فرار/رهاشدن). فقط داخل tx()."""
+    db.execute("DELETE FROM v14_abyss_fight WHERE user_id=?", (uid,))
+    if s["kind"] == "boss":
+        ab_save_boss_hp(uid, s, 0.0)
+    if outcome == "flee":
+        db.execute("UPDATE abyss_players SET ab_flee=ab_flee+1 WHERE user_id=?", (uid,))
+
+
+def ab_active(uid):
+    """نبرد فعال بازیکن (و پاک‌کردن نبردِ رهاشده‌ی منقضی). فقط داخل tx() صدا بزن."""
+    got = ab_fight_row(uid)
+    if not got:
+        return None
+    r, s = got
+    if time.time() - r["updated"] > AB_FIGHT_TTL:
+        ab_close(uid, s, "flee")
+        return None
+    return s
+
+
+def ab_enemy_name(s):
+    st = ab_enemy_static(s)
+    return f"{st['emoji']} {st['name']}" + (" ⭐نخبه" if s["elite"] else "")
+
+
+def ab_view(s, uid):
+    turn = s["turn"]
+    st = ab_enemy_static(s)
+    head = (f"🌌 <b>پرتگاه — طبقه {s['floor']}</b> • {abyss_floor_name(s['floor'])}\n"
+            f"👹 <b>{ab_enemy_name(s)}</b>" + (f" • فاز {s['ph']}" if s["bkey"] else "") + "\n")
+    head += f"❤️ دشمن: {s['eh']:,}/{s['em']:,} {bar(s['eh'], s['em'], 10)}" + (f" 🛡{s['esh']:,}" if s["esh"] else "") + "\n"
+    head += f"💙 تو: {s['hp']:,}/{s['pm']:,} {bar(s['hp'], s['pm'], 10)}\n"
+    weak = [AB_TYPES[k] for k, v in st["res"].items() if v >= 1.15]
+    strong = [AB_TYPES[k] for k, v in st["res"].items() if v <= 0.85]
+    if weak or strong:
+        head += "🔍 " + (f"ضعف: {' '.join(weak)} " if weak else "") + (f"• مقاوم: {' '.join(strong)}" if strong else "") + "\n"
+    stat = []
+    if s["pdot"][0] > 0: stat.append("☠️ آسیب مداوم")
+    if s["bl"] > 0: stat.append("🌫 تاریک‌دید")
+    if s["sil"] > 0: stat.append("🔇 مهارت قفل")
+    if s["est"] > 0: stat.append("💫 دشمن گیج")
+    if s["emk"] > 0: stat.append("🎯 نشان‌دار")
+    if s["enr"] > 0: stat.append("💢 دشمن خشمگین")
+    if s.get("epo") and s["epo"][0] > 0: stat.append("☣️ دشمن در سوزش")
+    if stat:
+        head += "⚡ " + " • ".join(stat) + "\n"
+    mv = AB_MOVES[s["en"]]
+    warn = " ⚠️ <b>(سنگین! سپر بگیر)</b>" if mv[2].get("tele") else ""
+    body = ""
+    if s["log"]:
+        body = "━━━━━━━━━━━━━━\n" + "\n".join(s["log"][-9:]) + "\n"
+    body += f"━━━━━━━━━━━━━━\n🎯 حرکت بعدی دشمن: «{mv[0]}»{warn}"
+    if s["bkey"] == 20 and turn % 3 == 0:
+        body += "\n🛡 این نوبت سپر آهنین فعال است؛ حمله نصف اثر دارد."
+    sk = ab_skill_of(s)
+    k_ready = s["cd"] <= 0 and s["sil"] <= 0
+    ksl = f"{sk[0]} {sk[1]}" if k_ready else (f"🔇 {sk[1]}" if s["sil"] > 0 else f"⏳ {sk[1]} ({s['cd']})")
+    pn = (qty(uid, "potion") > 0) + (qty(uid, "potion2") > 0)
+    left = AB_POTS_PER_FIGHT - s["pu"]
+    rows = [[Btn("⚔️ حمله", f"ab:{uid}:{turn}:a"), Btn(ksl, f"ab:{uid}:{turn}:k")],
+            [Btn("🛡 سپر", f"ab:{uid}:{turn}:g"), Btn(f"🧪 معجون ({left})" if pn else "🧪 بدون معجون", f"ab:{uid}:{turn}:p")],
+            [Btn("🏃 فرار", f"ab:{uid}:{turn}:f")]]
+    return head + body, Markup(rows)
+
+
+def ab_new_fight(uid, u, floor, kind, ekey=None, elite=False):
+    """ساخت و ذخیره‌ی نبرد جدید (داخل tx). برای باس، جان قبلیِ ذخیره‌شده ادامه پیدا می‌کند."""
+    prof = ab_profile(uid, u)
+    s = ab_new_state(prof, floor, kind, ekey, elite, pots=ab_pots(uid))
+    if kind == "boss":
+        old = db.execute("SELECT hp,max_hp FROM abyss_boss_state WHERE user_id=? AND floor=?", (uid, floor)).fetchone()
+        if old and old["max_hp"] > 0:
+            s["eh"] = max(1, min(s["em"], int(round(old["hp"] / old["max_hp"] * s["em"]))))
+            s["ph"] = ab_phase_of(s)
+            s["en"] = ab_pick_move(s, random)
+    now = time.time()
+    db.execute("INSERT OR REPLACE INTO v14_abyss_fight(user_id,floor,kind,turn,state,created,updated) VALUES(?,?,?,?,?,?,?)",
+               (uid, floor, kind, s["turn"], json.dumps(s, ensure_ascii=False), now, now))
+    return s
+
+
+def ab_maybe_encounter(uid, u, floor):
+    """بعد از هر استخراج موفق، دشمن اختصاصی طبقه ممکن است سر راه ظاهر شود (داخل tx)."""
+    if floor < 2 or floor in ABYSS_BOSSES or random.random() >= min(0.42, 0.20 + floor * 0.004):
+        return None
+    key = random.choice(list(AB_BANDS[ab_band_index(floor)][2]))
+    s = ab_new_fight(uid, u, floor, "enemy", key, random.random() < 0.14)
+    s["log"] = [random.choice(AB_APPEAR) + f" {ab_enemy_name(s)}"]
+    return s
+
+
+def ab_mult(uid):
+    return reward_mult(uid) * event_mult()[0]
+
+
+def ab_reward_win(uid, u, s):
+    """پاداش پیروزی؛ فقط داخل tx و فقط یک‌بار (ردیف نبرد در همان تراکنش حذف می‌شود). متن گزارش را برمی‌گرداند."""
+    floor, kind, lines = s["floor"], s["kind"], []
+    m = ab_mult(uid)
+    luck = race_mod(uid, "rare") + 0.1
+    ultra_notes = []
+    if kind == "enemy":
+        coins = int((10 + floor * 3.5) * (1.8 if s["elite"] else 1.0) * m * random.uniform(0.85, 1.15))
+        xp_raw = 2 + floor // 5 + (4 if s["elite"] else 0)
+        stone, iron = random.randint(1, 2 + floor // 12), random.randint(0, 1 + floor // 18)
+        crystal = 1 if (s["elite"] or random.random() < 0.08) and floor >= 12 else 0
+        db.execute("UPDATE abyss_bag SET stone=stone+?,iron=iron+?,crystal=crystal+? WHERE user_id=?", (stone, iron, crystal, uid))
+        lines.append(f"🪨 +{stone}  ⚙️ +{iron}" + (f"  💎 +{crystal}" if crystal else ""))
+        if random.random() < (0.45 if s["elite"] else 0.05):
+            key = roll_item(u, LOOT_W[min(6, ab_band_index(floor) + 2)], luck)
+            if key:
+                text, t = grant_loot_item(uid, key)
+                lines.append(f"🎁 {text}")
+        if s["elite"]:
+            hit = ultra_roll(uid, u, "abyss_elite", luck)
+            if hit:
+                ultra_notes.append(grant_ultra(uid, hit[0], "abyss_elite", hit[1]))
+        db.execute("UPDATE abyss_players SET ab_kills=ab_kills+1 WHERE user_id=?", (uid,))
+        add_fame(uid, 1 + (2 if s["elite"] else 0))
+    elif kind == "boss":
+        coins = int(floor * 210 * m)
+        xp_raw = floor * 4
+        core = (1 if floor >= 30 else 0) + (1 if floor == 50 else 0)
+        shard = 2 if floor >= 30 else 0
+        db.execute("UPDATE abyss_bag SET ancient_core=ancient_core+?,void_shard=void_shard+? WHERE user_id=?", (core, shard, uid))
+        if core or shard:
+            lines.append(f"🔮 هسته‌ی باستانی +{core}  🌑 تکه‌ی سایه +{shard}")
+        sig = ABYSS_SIGNATURE[floor]
+        if reward_once(uid, f"abyss_sig_{floor}"):
+            text, _t = grant_loot_item(uid, sig)
+            lines.append(f"🏆 غنیمت امضای نگهبان: {text}")
+        key = roll_item(u, LOOT_W[6], luck)
+        if key:
+            lines.append(f"🎁 {grant_loot_item(uid, key)[0]}")
+        hit = ultra_roll(uid, u, "abyss_boss", luck, floor=floor)
+        if hit:
+            ultra_notes.append(grant_ultra(uid, hit[0], "abyss_boss", hit[1]))
+        db.execute("DELETE FROM abyss_boss_state WHERE user_id=? AND floor=?", (uid, floor))
+        db.execute("UPDATE abyss_players SET floor=MIN(50,floor+1),deepest=MAX(deepest,MIN(50,floor+1)),progress=0,"
+                   "bosses_defeated=bosses_defeated+1,ab_kills=ab_kills+1 WHERE user_id=? AND floor=?", (uid, floor))
+        add_fame(uid, floor * 2)
+        war_add(uid, floor // 5 + 2)
+    else:   # rematch
+        coins = int(floor * 70 * m)
+        xp_raw = floor
+        key = roll_item(u, LOOT_W[6], luck)
+        if key:
+            lines.append(f"🎁 {grant_loot_item(uid, key)[0]}")
+        hit = ultra_roll(uid, u, "abyss_rematch", luck, floor=floor)
+        if hit:
+            ultra_notes.append(grant_ultra(uid, hit[0], "abyss_rematch", hit[1]))
+        db.execute("UPDATE abyss_players SET ab_rematch=ab_rematch+1 WHERE user_id=?", (uid,))
+        add_fame(uid, max(1, floor // 5))
+    add_coins(uid, coins)
+    xp, note = grant_xp(uid, xp_raw)
+    head = [f"💰 +{coins:,} سکه   ✨ +{xp} XP{note}"]
+    return head + lines, ultra_notes
+
+
+def ab_finish(uid, u, s, outcome, round_lines):
+    """پایان نبرد. outcome: win | lose | flee. ردیف نبرد همین‌جا (داخل همان تراکنش) حذف می‌شود."""
+    db.execute("DELETE FROM v14_abyss_fight WHERE user_id=?", (uid,))
+    name = ab_enemy_name(s)
+    tail = "\n".join(round_lines[-6:])
+    if outcome == "win":
+        gain, ultras = ab_reward_win(uid, u, s)
+        if s["bkey"] and s["kind"] == "boss":
+            story = AB_BOSS_DEF[s["bkey"]]["win"]
+            title = f"🏆 <b>{name} شکست خورد!</b>"
+            nxt = f"\n🌌 راه طبقه‌ی {min(50, s['floor'] + 1)} باز شد." if s["floor"] < 50 else "\n👑 تو پرتگاه را فتح کردی!"
+        elif s["bkey"]:
+            story, title, nxt = AB_BOSS_DEF[s["bkey"]]["win"], f"⚔️ <b>نبرد مجدد: {name} دوباره شکست خورد!</b>", ""
+        else:
+            story, title, nxt = random.choice(AB_FLAVOR_KILL).format(n=name), f"✅ <b>پیروزی!</b>", ""
+        text = "\n".join([title, "━━━━━━━━━━━━━━", tail, "━━━━━━━━━━━━━━", story + nxt, ""] + gain)
+        if ultras:
+            text += "\n\n" + "\n\n".join(ultras)
+        return {"kind": "end", "text": text, "outcome": "win", "ultra": bool(ultras), "boss": bool(s["bkey"])}
+    if outcome == "flee":
+        if s["kind"] == "boss":
+            ab_save_boss_hp(uid, s, 0.0)
+        db.execute("UPDATE abyss_players SET ab_flee=ab_flee+1 WHERE user_id=?", (uid,))
+        return {"kind": "end", "text": f"🏃 <b>عقب‌نشینی</b>\n{tail}\nاز {name} گریختی.", "outcome": "flee"}
+    # شکست
+    pen = min(u["coins"], (10 + s["floor"] * 4) if s["kind"] == "enemy" else s["floor"] * 30)
+    add_coins(uid, -pen)
+    dur = 3 if s["kind"] == "enemy" else 5
+    db.execute("UPDATE abyss_players SET durability=MAX(0,durability-?),ab_deaths=ab_deaths+1,last_hit=? WHERE user_id=?",
+               (dur, time.time() + 120, uid))
+    if s["kind"] == "boss":
+        ab_save_boss_hp(uid, s, 0.5)
+    story = AB_BOSS_DEF[s["bkey"]]["lose"] if s["bkey"] else random.choice(AB_FLAVOR_LOSE)
+    return {"kind": "end", "text": f"💀 <b>شکست از {name}</b>\n━━━━━━━━━━━━━━\n{tail}\n━━━━━━━━━━━━━━\n{story}\n"
+            f"💸 -{pen:,} سکه   ⛏ -{dur} دوام کلنگ" + ("\n🩸 نگهبان نیمی از زخم‌هایش را ترمیم کرد؛ ولی هنوز زخمی است." if s["kind"] == "boss" else "")
+            + "\n💡 زره/سلاح بهتر، مهارت به‌موقع و سپر در برابر حرکت‌های سنگین، نتیجه را عوض می‌کنند.", "outcome": "lose"}
+
+
+def ab_action(uid, turn, act):
+    with tx():
+        u = user_by_id(uid)
+        s = ab_active(uid)
+        if not s:
+            return {"kind": "alert", "text": "نبرد فعالی نداری."}
+        if str(s["turn"]) != str(turn):
+            return {"kind": "alert", "text": "این دکمه کهنه است؛ پیام آخر نبرد را ببین."}
+        key = act
+        if act == "p":
+            missing = s["pm"] - s["hp"]
+            order = ["p2", "p1"] if missing >= s["pm"] * 0.5 else ["p1", "p2"]
+            key = next((k for k in order if s["pots"].get(k, 0) > 0 and qty(uid, "potion2" if k == "p2" else "potion") > 0), "p1")
+        if key in ("p1", "p2") and qty(uid, "potion2" if key == "p2" else "potion") <= 0:
+            return {"kind": "alert", "text": "معجون نداری."}
+        work = json.loads(json.dumps(s))
+        res, lines = ab_round(work, key, random)
+        if res == "invalid":
+            return {"kind": "alert", "text": lines[0]}
+        if work.get("potion_used"):
+            use_one(uid, "potion2" if work["potion_used"] == "p2" else "potion")
+        if res is None:
+            work["log"] = lines
+            db.execute("UPDATE v14_abyss_fight SET turn=?,state=?,updated=? WHERE user_id=?",
+                       (work["turn"], json.dumps(work, ensure_ascii=False), time.time(), uid))
+            text, kb = ab_view(work, uid)
+            return {"kind": "view", "text": text, "kb": kb}
+        return ab_finish(uid, u, work, res, lines)
+
+
+# ---------- دستورها ----------
+def ab_start_boss(uid, u, floor, rematch=False):
+    """شروع نبرد با نگهبان؛ همه‌ی محدودیت‌ها (انرژی، کول‌داون، لول، سقف روزانه) داخل تراکنش بررسی می‌شوند."""
+    now = time.time()
+    with tx():
+        a = abyss_player(uid)
+        if ab_active(uid):
+            return {"err": "⚔️ نبرد دیگری در جریان است؛ اول آن را تمام کن (فرمان: حمله پرتگاه)."}
+        if level_of(u["xp"]) < abyss_required_level(floor):
+            return {"err": "قدرت کافی برای این نبرد را نداری."}
+        done = a["floor"] == 50 and a["bosses_defeated"] >= 5
+        if not rematch:
+            if floor not in ABYSS_BOSSES or a["floor"] != floor:
+                return {"err": "اینجا نگهبان طبقه‌ای وجود ندارد. به استخراج ادامه بده."}
+            if done:
+                return {"err": "👑 تو امپراتور پرتگاه را شکست داده‌ای؛ برای شکار غنیمت از «نبرد نگهبان ۵۰» استفاده کن."}
+        else:
+            if floor not in ABYSS_BOSSES or not (a["deepest"] > floor or (floor == 50 and done)):
+                return {"err": "فقط با نگهبانانی که قبلاً شکست داده‌ای می‌توانی دوباره بجنگی."}
+        left = max(0, ABYSS_HIT_COOLDOWN - (now - a["last_hit"]))
+        if a["last_hit"] > now:
+            left = a["last_hit"] - now + ABYSS_HIT_COOLDOWN
+        if left > 0:
+            return {"err": f"⏳ برای جمع‌کردن نیرو {fmt_time(left)} صبر کن."}
+        cost = AB_REMATCH_ENERGY if rematch else AB_BOSS_ENERGY
+        if a["energy"] < cost:
+            return {"err": f"⚡ برای این نبرد {cost} انرژی لازم است (داری: {a['energy']})."}
+        if rematch:
+            day = today()
+            row = db.execute("SELECT rematches FROM v14_abyss_daily WHERE user_id=? AND day=?", (uid, day)).fetchone()
+            if row and row["rematches"] >= AB_REMATCH_DAILY:
+                return {"err": f"امروز {AB_REMATCH_DAILY} نبرد مجدد انجام داده‌ای؛ فردا دوباره بیا."}
+            db.execute("INSERT INTO v14_abyss_daily(user_id,day,rematches) VALUES(?,?,1) "
+                       "ON CONFLICT(user_id,day) DO UPDATE SET rematches=rematches+1", (uid, day))
+        db.execute("UPDATE abyss_players SET energy=energy-?,last_hit=? WHERE user_id=?", (cost, now, uid))
+        s = ab_new_fight(uid, u, floor, "rematch" if rematch else "boss")
+        s["log"] = [f"⚔️ نبرد آغاز شد! (⚡ -{cost} انرژی)"]
+        db.execute("UPDATE v14_abyss_fight SET state=? WHERE user_id=?", (json.dumps(s, ensure_ascii=False), uid))
+        text, kb = ab_view(s, uid)
+        b = AB_BOSS_DEF[floor]
+        return {"text": text, "kb": kb, "intro": f"👁 <b>نگهبان طبقه‌ی {floor}</b>\n{b['emoji']} <b>{b['name']}</b>\n<i>{b['intro']}</i>",
+                "name": b["name"]}
+
 
 @command("حمله پرتگاه", "abyss attack", level=5)
 async def cmd_abyss_attack(update, ctx, args):
     uid = update.effective_user.id
     u = get_user(update.effective_user)
-    now = time.time()
-    error = None
-    result = None
     with tx():
-        a = abyss_player(uid)
-        floor = a["floor"]
-        if floor not in ABYSS_BOSSES:
-            error = "اینجا نگهبان طبقه‌ای وجود ندارد. به استخراج ادامه بده."
-        elif floor == 50 and a["bosses_defeated"] >= 5:
-            error = "👑 تو امپراتور پرتگاه را شکست داده‌ای؛ این افسانه دیگر تکرار نمی‌شود."
-        elif level_of(u["xp"]) < abyss_required_level(floor):
-            error = "قدرت کافی برای این نبرد را نداری."
-        else:
-            state = db.execute("SELECT * FROM abyss_boss_state WHERE user_id=? AND floor=?", (uid,floor)).fetchone()
-            name, emoji, base_hp = ABYSS_BOSSES[floor]
-            if not state:
-                max_hp = base_hp + floor * level_of(u["xp"]) * 45
-                db.execute("INSERT INTO abyss_boss_state(user_id,floor,hp,max_hp,created) VALUES(?,?,?,?,?)", (uid,floor,max_hp,max_hp,now))
-                state = db.execute("SELECT * FROM abyss_boss_state WHERE user_id=? AND floor=?", (uid,floor)).fetchone()
-            left = max(0, ABYSS_HIT_COOLDOWN - (now - a["last_hit"]))
-            if left:
-                error = f"⏳ برای جمع‌کردن نیرو {fmt_time(left)} صبر کن."
-            elif a["energy"] <= 0:
-                error = "⚡ انرژی کافی برای حمله نداری؛ کمی استراحت کن."
-            else:
-                weapon = best_power(uid, "weapon")
-                damage = random.randint(70,130) + level_of(u["xp"])*18 + weapon*8
-                critical = random.random() < .12
-                if critical: damage *= 2
-                hits = state["hits"] + 1
-                phase = state["phase"]
-                mechanic = ""
-                # هر نگهبان قانون نبرد مخصوص خودش را دارد؛ قدرتشان فقط به جان بیشتر محدود نیست.
-                if floor == 10 and phase == 1:
-                    damage = int(damage * .72)
-                    mechanic = "🪨 پوسته‌ی سنگی، بخشی از ضربه‌ات را دفع کرد."
-                elif floor == 20 and hits % 3 == 0:
-                    damage = int(damage * .55)
-                    mechanic = "🛡 سپر پادشاه آهنین فعال شد و ضربه را مهار کرد!"
-                elif floor == 40 and phase >= 2:
-                    damage = int(damage * .78)
-                    mechanic = "🔥 زره شعله‌ور اژدها، بخشی از آسیب را جذب کرد."
-                elif floor == 50 and phase == 2:
-                    damage = int(damage * .85)
-                    mechanic = "👑 امپراتور وارد فاز دوم شد؛ تاجش نیروی تو را پس می‌زند."
-                elif floor == 50 and phase >= 3:
-                    damage = int(damage * .68)
-                    mechanic = "🌌 فاز نهایی امپراتور؛ خود پرتگاه از او محافظت می‌کند."
-                hp = max(0, state["hp"] - damage)
-                if floor == 30 and hp > 0 and hits % 4 == 0:
-                    heal = max(1, int(state["max_hp"] * .06))
-                    hp = min(state["max_hp"], hp + heal)
-                    mechanic = f"🌑 سایه‌بلع از تاریکی نیرو گرفت و {heal:,} جان بازیابی کرد!"
-                next_phase = phase
-                if floor in (10, 40) and phase == 1 and hp <= state["max_hp"] * .5:
-                    next_phase = 2
-                    mechanic = "💥 فاز دوم! نگهبان پوسته/زره خود را شکست و خشمگین‌تر شد."
-                elif floor == 50 and phase == 1 and hp <= state["max_hp"] * .66:
-                    next_phase = 2
-                    mechanic = "👑 فاز دوم امپراتور آغاز شد؛ تاج باستانی بیدار شده است!"
-                elif floor == 50 and phase == 2 and hp <= state["max_hp"] * .33:
-                    next_phase = 3
-                    mechanic = "🌌 فاز نهایی! امپراتور با قلب پرتگاه یکی شد؛ آخرین ایستادگی را آغاز کن."
-                db.execute("UPDATE abyss_players SET energy=energy-1,last_hit=? WHERE user_id=?", (now,uid))
-                if hp:
-                    db.execute("UPDATE abyss_boss_state SET hp=?,phase=?,hits=? WHERE user_id=? AND floor=?", (hp,next_phase,hits,uid,floor))
-                else:
-                    db.execute("DELETE FROM abyss_boss_state WHERE user_id=? AND floor=?", (uid,floor))
-                    db.execute("UPDATE abyss_players SET floor=MIN(50,floor+1),deepest=MAX(deepest,MIN(50,floor+1)),progress=0,bosses_defeated=bosses_defeated+1 WHERE user_id=?", (uid,))
-                    db.execute("UPDATE abyss_bag SET ancient_core=ancient_core+? WHERE user_id=?", (1 if floor>=30 else 0,uid))
-                    add_coins(uid, floor*120)
-                    grant_xp(uid, floor*3)
-                result = (floor,name,emoji,damage,hp,state["max_hp"],a["energy"]-1,critical,mechanic,next_phase)
-    if error:
-        return await update.message.reply_text(error)
-    floor,name,emoji,damage,hp,max_hp,energy,critical,mechanic,phase = result
-    if hp:
-        await update.message.reply_text(f"⚔️ <b>{emoji} {name}</b> در برابر ضربه‌ات ایستاد!\n💥 آسیب تو: {damage:,}" + (" — ضربه‌ی بحرانی!" if critical else "") + (f"\n{mechanic}" if mechanic else "") + f"\n❤️ جان نگهبان: {hp:,}/{max_hp:,}\n🌀 فاز نبرد: {phase}\n⚡ انرژی باقی‌مانده: {energy}", parse_mode="HTML")
-    else:
-        await update.message.reply_text(f"🏆 <b>{name} شکست خورد!</b>\n━━━━━━━━━━━━━━\n🌌 راه طبقه‌ی بعد گشوده شد.\n💰 پاداش: {floor*120:,} سکه\n✨ تجربه: +{floor*3} XP\n" + ("🔮 یک هسته‌ی باستانی نیز به دست آوردی!" if floor>=30 else ""), parse_mode="HTML")
+        cur = ab_active(uid)
+        cur_view = ab_view(cur, uid) if cur else None
+    if cur_view:
+        return await update.message.reply_text("⚔️ نبرد در جریان:\n\n" + cur_view[0], reply_markup=cur_view[1], parse_mode="HTML")
+    a = abyss_player(uid)
+    res = ab_start_boss(uid, u, a["floor"])
+    if "err" in res:
+        return await update.message.reply_text(res["err"])
+    await send_creature_photo(ctx, update.effective_chat.id, res["name"], res["intro"], parse_mode="HTML")
+    await update.message.reply_text(res["text"], reply_markup=res["kb"], parse_mode="HTML")
+
+
+@command("نبرد نگهبان", "abyss rematch", args=True, level=5)
+async def cmd_abyss_rematch(update, ctx, args):
+    uid = update.effective_user.id
+    u = get_user(update.effective_user)
+    a = abyss_player(uid)
+    cands = [f for f in ABYSS_BOSSES if a["deepest"] > f or (f == 50 and a["floor"] == 50 and a["bosses_defeated"] >= 5)]
+    floor = parse_int(args[0]) if args else (max(cands) if cands else None)
+    if floor is None or floor not in cands:
+        names = "، ".join(f"{f} ({ABYSS_BOSSES[f][0]})" for f in cands) or "هنوز نگهبانی را شکست نداده‌ای"
+        return await update.message.reply_text(f"🔁 نبرد مجدد با نگهبان شکست‌خورده برای شکار غنیمت کمیاب\nمثال: نبرد نگهبان ۲۰\nقابل‌انتخاب: {names}\n"
+                                               f"هزینه: {AB_REMATCH_ENERGY} انرژی • حداکثر {AB_REMATCH_DAILY} بار در روز")
+    res = ab_start_boss(uid, u, floor, rematch=True)
+    if "err" in res:
+        return await update.message.reply_text(res["err"])
+    await send_creature_photo(ctx, update.effective_chat.id, res["name"], res["intro"], parse_mode="HTML")
+    await update.message.reply_text(res["text"], reply_markup=res["kb"], parse_mode="HTML")
+
+
+async def cb_abyss(update, ctx):
+    q = update.callback_query
+    parts = (q.data or "").split(":")
+    if len(parts) < 4 or not parts[1].isdigit():
+        return await q.answer()
+    uid = int(parts[1])
+    if q.from_user.id != uid:
+        return await q.answer("این نبرد مال تو نیست 😅", show_alert=True)
+    res = ab_action(uid, parts[2], parts[3])
+    if res["kind"] == "alert":
+        return await q.answer(res["text"], show_alert=True)
+    await q.answer()
+    await safe_edit(q, res["text"], res.get("kb"), parse_mode="HTML")
+    if res["kind"] == "end":
+        if res.get("ultra") or (res["outcome"] == "win" and res.get("boss")):
+            await send_event_sticker(ctx, q.message.chat_id, "bosswin", 1.0)
+        elif res["outcome"] == "lose":
+            await send_event_sticker(ctx, q.message.chat_id, "bossfail", 0.6)
+
+
+def ab_score_sql():
+    return "(a.deepest*100 + a.bosses_defeated*400 + a.ab_kills*4 + a.ab_rematch*60)"
+
+
+@command("رتبه پرتگاه", "abyss rank")
+async def cmd_abyss_rank(update, ctx, args):
+    uid = update.effective_user.id
+    sc = ab_score_sql()
+    rows = db.execute(f"SELECT u.id, u.name, a.deepest, a.bosses_defeated, a.ab_kills, {sc} AS score FROM abyss_players a "
+                      f"JOIN users u ON u.id=a.user_id WHERE u.cls<>'' AND u.gender<>'' AND u.id NOT IN (SELECT user_id FROM banned) "
+                      f"AND (a.deepest>1 OR a.ab_kills>0) ORDER BY score DESC, a.deepest DESC, u.id LIMIT 10").fetchall()
+    medals = ["🥇", "🥈", "🥉"]
+    lines = ["🏆 <b>رتبه‌بندی پرتگاه</b>", "<i>امتیاز = عمق + نگهبانان + دشمنان شکست‌خورده + نبردهای مجدد</i>", "━━━━━━━━━━━━━━"]
+    for i, r in enumerate(rows, 1):
+        lines.append(f"{medals[i - 1] if i <= 3 else str(i) + '.'} {html.escape(r['name'])} — {r['score']:,} امتیاز "
+                     f"(طبقه {r['deepest']} • 👹 {r['bosses_defeated']}/5 • ⚔️ {r['ab_kills']})")
+    me = db.execute(f"SELECT {sc} AS score FROM abyss_players a WHERE a.user_id=?", (uid,)).fetchone()
+    if me:
+        better = db.execute(f"SELECT COUNT(*) FROM abyss_players a JOIN users u ON u.id=a.user_id WHERE u.cls<>'' AND {sc} > ?", (me["score"],)).fetchone()[0]
+        lines += ["━━━━━━━━━━━━━━", f"📍 رتبه‌ی تو: {better + 1} • امتیاز: {me['score']:,}"]
+    await update.message.reply_text("\n".join(lines) if rows else "هنوز کسی در رتبه‌بندی پرتگاه نیست.", parse_mode="HTML")
+
+
+@command("راهنمای پرتگاه", "abyss guide")
+async def cmd_abyss_guide(update, ctx, args):
+    u = get_user(update.effective_user)
+    sk = AB_SKILLS.get(u["cls"], AB_SKILL_DEFAULT)
+    await update.message.reply_text(
+        "⚔️ <b>راهنمای نبرد پرتگاه (درجه‌ی Extreme)</b>\n━━━━━━━━━━━━━━\n"
+        "• هر نبرد نوبتی است؛ دشمن حرکت بعدی‌اش را از قبل نشان می‌دهد.\n"
+        "• 🛡 سپر در برابر حرکت‌های ⚠️ سنگین جان‌نجات است.\n"
+        "• 🔍 ضعف و مقاومت دشمن به نوع آسیب کلاس تو بستگی دارد (فیزیکی/نفوذی/آرکان/اسید).\n"
+        f"• مهارت کلاس تو: {sk[0]} <b>{sk[1]}</b> — {sk[3]} (کول‌داون {sk[2]} نوبت)\n"
+        f"• معجون (حداکثر {AB_POTS_PER_FIGHT} در هر نبرد) از کیف خودت مصرف می‌شود.\n"
+        f"• نگهبان طبقه‌های ۱۰/۲۰/۳۰/۴۰/۵۰ چند فاز دارد؛ جانش بین تلاش‌ها می‌ماند ولی بعد از شکست تو نیمی از زخم‌هایش ترمیم می‌شود.\n"
+        f"• شکست = جریمه‌ی سکه و دوام کلنگ. نبرد مجدد با نگهبان‌های شکست‌خورده: «نبرد نگهبان».\n"
+        "• رتبه‌بندی: «رتبه پرتگاه»", parse_mode="HTML")
+
 
 @command("کیسه پرتگاه", "abyss bag")
 async def cmd_abyss_bag(update, ctx, args):
@@ -9953,7 +11276,7 @@ CALLBACKS = {
     "tut_claim": cb_tut, "chest_open": cb_chest,
     "rb": cb_rebirth, "ar": cb_arena, "cs": cb_cosmetics, "pl": cb_players,
     "st": cb_status, "gd": cb_guide, "race_view": cb_race, "race_ok": cb_race, "ad": cb_adventure,
-    "gr": cb_guild_request,
+    "gr": cb_guild_request, "ab": cb_abyss,
 }
 
 
