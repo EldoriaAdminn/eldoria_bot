@@ -28,19 +28,36 @@ import os
 import random
 import re
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from urllib.parse import quote
 
-from telegram import InlineKeyboardButton as _InlineButton
-from telegram import InlineKeyboardMarkup as Markup
-from telegram import Update
-from telegram.error import NetworkError
-from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler,
-                          ContextTypes, MessageHandler, filters)
+try:
+    from telegram import InlineKeyboardButton as _InlineButton
+    from telegram import InlineKeyboardMarkup as Markup
+    from telegram import Update
+    from telegram.error import NetworkError
+    from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler,
+                              ContextTypes, MessageHandler, filters)
+except ImportError as _exc:      # نصب نبودن کتابخونه رو با پیام روشن اعلام می‌کنیم
+    raise SystemExit("کتابخونه‌ی python-telegram-bot نصب نیست یا قدیمیه.\n"
+                     "نصب: pip install -r requirements.txt\n(" + str(_exc) + ")")
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+class _RedactFormatter(logging.Formatter):
+    """توکن ربات را از همه‌ی لاگ‌ها (پیام، traceback و URL خطاهای httpx/urllib) پاک می‌کند."""
+    def format(self, record):
+        text = super().format(record)
+        tok = os.getenv("BOT_TOKEN")
+        return text.replace(tok, "<BOT_TOKEN>") if tok else text
+
+
+for _h in logging.getLogger().handlers:
+    _h.setFormatter(_RedactFormatter("%(asctime)s %(levelname)s %(message)s"))
 
 
 def Btn(text, data=None, url=None):
@@ -49,6 +66,24 @@ def Btn(text, data=None, url=None):
         return _InlineButton(text, url=url)
     return _InlineButton(text, callback_data=data)
 
+def _load_dotenv():
+    """فایل .env کنار ربات (اگه باشه) رو می‌خونه؛ متغیرهایی که از قبل تنظیم شده‌ن رو عوض نمی‌کنه."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k, v = k.strip(), v.strip().strip('"').strip("'")
+                if k and k not in os.environ:
+                    os.environ[k] = v
+    except OSError:
+        pass
+
+
+_load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN")
 PROXY_URL = os.getenv("PROXY_URL")
 DB_PATH = os.getenv("DB_PATH", "game.db")
@@ -822,7 +857,8 @@ _tx_depth = 0
 
 @contextmanager
 def tx():
-    """تراکنش امن (BEGIN IMMEDIATE). داخلش هیچ‌وقت await نکن. تو‌در‌تو هم مشکلی نداره."""
+    """تراکنش امن (BEGIN IMMEDIATE). داخلش هیچ‌وقت await نکن (اتصال و _tx_depth مشترک‌اند؛ await وسط تراکنش
+    یعنی هندلر دیگه‌ای وسطش می‌پره و دیتابیس قاطی می‌شه). تو‌در‌تو هم مشکلی نداره."""
     global _tx_depth
     if _tx_depth:
         _tx_depth += 1
@@ -879,30 +915,44 @@ for _r in db.execute("SELECT id FROM users WHERE cls<>'' AND gender<>'' AND hero
     ensure_hero_code(_r["id"])
 
 
-def backup_db():
-    """ساخت نسخه پشتیبان سازگار با WAL و جایگزینی اتمیک فایل قبلی."""
-    tmp_path = DB_PATH + ".bak.tmp"
-    dst = None
+_backup_lock = threading.Lock()
+
+
+def _snapshot(dst_path):
+    """نسخه‌ی سازگار با WAL از دیتابیس. با اتصال جداگانه می‌خونه تا از thread دیگه هم امن باشه."""
+    dst = sqlite3.connect(dst_path)
     try:
-        dst = sqlite3.connect(tmp_path)
-        with dst:
+        if DB_PATH == ":memory:":
             db.backup(dst)
-        dst.close()
-        dst = None
-        os.replace(tmp_path, DB_PATH + ".bak")
-        logging.info("Database backup completed: %s.bak", DB_PATH)
-        return True
-    except Exception:
-        logging.exception("backup failed")
-        return False
+        else:
+            src = sqlite3.connect(DB_PATH)
+            try:
+                src.backup(dst)
+            finally:
+                src.close()
+        dst.commit()
     finally:
-        if dst is not None:
-            dst.close()
+        dst.close()
+
+
+def backup_db():
+    """ساخت نسخه پشتیبان سازگار با WAL و جایگزینی اتمیک فایل قبلی (thread-safe)."""
+    with _backup_lock:
+        tmp_path = DB_PATH + ".bak.tmp"
         try:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-        except OSError:
-            logging.warning("Could not remove temporary database backup: %s", tmp_path)
+            _snapshot(tmp_path)
+            os.replace(tmp_path, DB_PATH + ".bak")
+            logging.info("Database backup completed: %s.bak", DB_PATH)
+            return True
+        except Exception:
+            logging.exception("backup failed")
+            return False
+        finally:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except OSError:
+                logging.warning("Could not remove temporary database backup: %s", tmp_path)
 
 
 def cleanup_old():
@@ -929,6 +979,18 @@ def get_user(tg_user):
 
 def user_by_id(uid):
     return db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+
+
+def uname(uid):
+    """اسم بازیکن؛ اگه ردیفش نبود کرش نمی‌کنه."""
+    u = user_by_id(uid)
+    return u["name"] if u else "؟"
+
+
+def uxp(uid):
+    """XP بازیکن؛ اگه ردیفش نبود ۰."""
+    u = user_by_id(uid)
+    return u["xp"] if u else 0
 
 
 def has_char(u):
@@ -1042,7 +1104,7 @@ def grant_xp(uid, amount):
     amount = max(1, int(round(amount * xp_mult() * race_mod(uid, "xp") * prestige_xp_mult(uid) * (1 + (pet_bonus(uid, "xp") + fal_bonus(uid, "xp")) / 100))))
     add_sp(uid, amount)
     pet_gain(uid, max(1, amount // 2))
-    old = user_by_id(uid)["xp"]
+    old = uxp(uid)
     new = old + amount
     db.execute("UPDATE users SET xp=? WHERE id=?", (new, uid))
     lo, ln = level_of(old), level_of(new)
@@ -1467,6 +1529,9 @@ async def router(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     if is_banned(user.id) and not is_admin(user.id):
         return
+    parsed = parse_command(msg.text, ctx.bot.username)
+    if parsed and flooding(user.id):      # اسپم دستور قبل از هر کار سنگین (API عضویت، تیک‌ها) قطع می‌شه
+        return
     # عضویت پیش از ثبت فعالیت گروه، اجرای تیک‌ها و پاداش پیام عادی بررسی می‌شود.
     if not is_admin(user.id) and (REQUIRED_CHANNEL or REQUIRED_GROUP):
         ok, payload = await check_membership(ctx, user.id)
@@ -1480,13 +1545,10 @@ async def router(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await world_tick(ctx, chat.id)
     await chest_tick(ctx, chat.id)
     await digest_tick(ctx, chat.id)
-    parsed = parse_command(msg.text, ctx.bot.username)
     if not parsed:
         return chat_reward(user.id, msg.text)
     cmd, args = parsed
     if cmd.admin and not is_admin(user.id):
-        return
-    if flooding(user.id):
         return
     u = get_user(user)
     if cmd.fn is not cmd_start and not has_char(u) and not is_admin(user.id):
@@ -1571,7 +1633,7 @@ async def on_error(update, ctx):
         if isinstance(update, Update) and update.effective_message:
             await update.effective_message.reply_text("⚠️ یه خطای داخلی پیش اومد. دوباره تلاش کن.")
     except Exception:
-        pass
+        logging.debug("on_error: reply failed", exc_info=True)
 
 
 # ============================== ساخت شخصیت (فقط در پیوی) ==============================
@@ -1892,7 +1954,7 @@ async def cmd_work(update, ctx, args):
             if profile["specialty"] == "industry":
                 resource_gain += 1
             city_resources(chat_id)
-            cap = city_capacity(chat_id, resource_col) if "city_capacity" in globals() else 5000 + city_building_level(chat_id, "خزانه") * 2500
+            cap = city_capacity(chat_id, resource_col)
             current = db.execute(f"SELECT {resource_col} AS amount FROM city_resources WHERE chat_id=?", (chat_id,)).fetchone()["amount"]
             actual_gain = max(0, min(resource_gain, cap - current))
             if actual_gain:
@@ -1953,7 +2015,7 @@ async def cmd_point(update, ctx, args):
     uid = u["id"]
     cd = point_cooldown(city_level(chat_id))
     # کول‌داون پوینت سراسری است؛ تعویض گروه راه دورزدن زمان انتظار نیست.
-    r = db.execute("SELECT ts FROM global_point_cooldown WHERE user_id=?", (uid,)).fetchone()
+    r = db.execute("SELECT ts, cooldown FROM global_point_cooldown WHERE user_id=?", (uid,)).fetchone()
     left = (r["ts"] if r else 0) + (r["cooldown"] if r else cd) - time.time()
     if left > 0:
         return await update.message.reply_text(f"⏳ {fmt_time(left)} دیگه می‌تونی پوینت بگیری.")
@@ -2241,6 +2303,7 @@ def sell_item(uid, key):
         price = sell_price(uid, key)
         db.execute("UPDATE items SET qty=0 WHERE user_id=? AND item=?", (uid, key))
         db.execute("DELETE FROM found_items WHERE user_id=? AND item=?", (uid, key))
+        db.execute("DELETE FROM item_plus WHERE user_id=? AND item=?", (uid, key))   # تقویت همراه وسیله می‌ره
         add_coins(uid, price)
     return True, f"{ITEMS[key][0]} فروخته شد: +{price:,} سکه"
 
@@ -2857,7 +2920,7 @@ async def cmd_city_building(update, ctx, args):
         return await update.message.reply_text("🏗 ساختمان را مشخص کن. نمونه: ارتقای ساختمان آهنگری\nساختمان‌ها: " + "، ".join(CITY_BUILDINGS))
     if city_level(chat_id) <= 0:
         return await update.message.reply_text("🏰 ابتدا با ارتقای شهر، پادشاهی را تأسیس کنید.")
-    if level_of(user_by_id(uid)["xp"]) < CITY_UPGRADE_LEVEL and not is_admin(uid):
+    if level_of(uxp(uid)) < CITY_UPGRADE_LEVEL and not is_admin(uid):
         return await update.message.reply_text(f"🔒 از لول {CITY_UPGRADE_LEVEL} به بعد می‌توانی در ساخت‌وساز شهر مشارکت کنی.")
     old = city_building_level(chat_id, key)
     building_limit = city_building_limit(chat_id, key)
@@ -3339,7 +3402,7 @@ async def cb_friend(update, ctx):
         return await safe_edit(q, "⌛ درخواست دوستی منقضی شد.")
     if action == "friend_accept":
         await q.answer("درخواست دوستی قبول شد! ❤️")
-        return await safe_edit(q, f"🤝 دوستی بین {user_by_id(from_id)['name']} و {user_by_id(to_id)['name']} ثبت شد.")
+        return await safe_edit(q, f"🤝 دوستی بین {uname(from_id)} و {uname(to_id)} ثبت شد.")
     await q.answer("درخواست رد شد.")
     await safe_edit(q, "❌ درخواست دوستی رد شد.")
 
@@ -3812,7 +3875,7 @@ async def cb_forge(update, ctx):
     uid = int(parts[1])
     if q.from_user.id != uid:
         return await q.answer("این دکمه برای تو نیست 😅", show_alert=True)
-    if level_of(user_by_id(uid)["xp"]) < 5 and not is_admin(uid):
+    if level_of(uxp(uid)) < 5 and not is_admin(uid):
         return await q.answer("آهنگری از لول ۵ باز می‌شه.", show_alert=True)
     res = do_forge(uid, parts[2])
     if "error" in res:
@@ -3921,7 +3984,12 @@ def market_buy(uid, lid, chat_id=0):
                    "ON CONFLICT(user_id, item) DO UPDATE SET qty=qty+1", (uid, key))
         auto_equip(uid, key)
         db.execute("UPDATE users SET market_sales=market_sales+1 WHERE id=?", (seller,))
+        # آیتمِ پیداشده از غنیمت با انتقال هم «پیداشده» می‌مونه؛ وگرنه با خریدِ ساختگی توی بازار می‌شد
+        # با نرخ ۵۰٪ (به‌جای ۲٪) فروختش و سکه از هیچ ساخت.
+        if db.execute("SELECT 1 FROM found_items WHERE user_id=? AND item=?", (seller, key)).fetchone():
+            db.execute("INSERT OR IGNORE INTO found_items(user_id, item) VALUES(?,?)", (uid, key))
         db.execute("DELETE FROM found_items WHERE user_id=? AND item=?", (seller, key))
+        db.execute("DELETE FROM item_plus WHERE user_id=? AND item=?", (seller, key))  # خریدار نسخه‌ی تقویت‌نشده می‌گیره؛ تقویت فروشنده نباید بمونه
         notify(seller, f"🏷 {u['name']} وسیله‌ی {ITEMS[key][0]} تو رو {price:,} سکه خرید!\n"
                        f"💰 +{price - fee:,} سکه به حسابت اومد (کارمزد بازار: {fee:,})")
     return True, f"{ITEMS[key][0]} رو {price:,} سکه خریدی! ✅"
@@ -3986,7 +4054,8 @@ def offer_price_view(u, key, chat_id=0):
     fee = int(market_fee(chat_id) * 100)
     lines = ["🏷 قیمت‌گذاری", "━━━━━━━━━━━━━━", f"{ITEMS[key][0]}{req_label(key)}", f"💰 قیمت فروشگاه: {base:,}",
              f"🧾 کارمزد بازار: {fee}٪ (از مبلغ فروش کم می‌شه)",
-             "⚠️ مبلغ بالاتر از ۱۰۰٪ توی سقف انتقال روزانه‌ی خریدار حساب می‌شه.", "", "قیمت رو انتخاب کن:"]
+             "⚠️ مبلغ بالاتر از ۱۰۰٪ توی سقف انتقال روزانه‌ی خریدار حساب می‌شه.",
+             "⚠️ تقویت (+) وسیله با فروش از بین می‌ره؛ خریدار نسخه‌ی معمولی می‌گیره.", "", "قیمت رو انتخاب کن:"]
     kb = [[Btn(f"{p}٪ • {max(50, base * p // 100):,} سکه (دریافتی {max(50, base * p // 100) - int(max(50, base * p // 100) * market_fee(chat_id)):,})",
                f"mk_list:{uid}:{key}:{p}")] for p in MARKET_PCTS]
     kb.append([Btn("⬅️ برگشت", f"mk_offer:{uid}")])
@@ -4033,7 +4102,7 @@ async def cb_market(update, ctx):
     uid, act = int(parts[1]), parts[0]
     if q.from_user.id != uid:
         return await q.answer("این دکمه برای تو نیست 😅", show_alert=True)
-    if level_of(user_by_id(uid)["xp"]) < 5 and not is_admin(uid):
+    if level_of(uxp(uid)) < 5 and not is_admin(uid):
         return await q.answer("بازار از لول ۵ باز می‌شه.", show_alert=True)
     u = user_by_id(uid)
     cats = {c for c, _ in MARKET_CATS}
@@ -5428,8 +5497,7 @@ async def setup_bot_profile(bot):
 
 
 async def _backup_job(context):
-    # SQLite backup is synchronous and short for this bot's local database.
-    backup_db()
+    await asyncio.to_thread(backup_db)
     await send_backup(context.bot)
 
 
@@ -5439,7 +5507,7 @@ async def _weekly_job(context):
 
 async def _post_stop(app):
     """موقع خاموش‌شدن مرتب (مثلاً ری‌استارت هاست) آخرین وضعیت بازی رو هم می‌فرسته."""
-    backup_db()
+    await asyncio.to_thread(backup_db)
     await send_backup(app.bot, reason="قبل از خاموشی")
 
 
@@ -5450,7 +5518,7 @@ async def _post_init(app):
             await app.bot.send_message(backup_chat_id(), f"♻️ ربات ری‌استارت شد و دیتابیس از بکاپ «{_RESTORED_AT_BOOT[0]}» "
                                                          f"بازیابی شد ({_RESTORED_AT_BOOT[1]} قهرمان).")
         except Exception:
-            pass
+            logging.debug("restore notice failed", exc_info=True)
     if app.job_queue is not None:
         app.job_queue.run_repeating(_backup_job, interval=BACKUP_INTERVAL_MIN * 60, first=90,
                                    name="database_backup")
@@ -5475,13 +5543,8 @@ def make_backup_blob():
     """بکاپ سازگار با WAL، فشرده‌شده. خروجی: (bytes فشرده، sha1 فایل خام، تعداد قهرمان)."""
     import gzip
     import hashlib
-    tmp = DB_PATH + ".send.tmp"
-    dst = sqlite3.connect(tmp)
-    try:
-        with dst:
-            db.backup(dst)
-    finally:
-        dst.close()
+    tmp = f"{DB_PATH}.send.{os.getpid()}.{threading.get_ident()}.{time.time_ns()}.tmp"
+    _snapshot(tmp)
     try:
         ok, n = validate_db_file(tmp)
         if not ok:
@@ -5504,7 +5567,7 @@ async def send_backup(bot, force=False, reason="خودکار"):
         logging.warning("بکاپ تلگرامی: ADMIN_IDS یا BACKUP_CHAT_ID تنظیم نشده.")
         return False
     try:
-        blob, digest, n = make_backup_blob()
+        blob, digest, n = await asyncio.to_thread(make_backup_blob)
         if n < 1:
             return False
         if digest == _last_backup_hash and not force:
@@ -5529,7 +5592,7 @@ async def send_backup(bot, force=False, reason="خودکار"):
 
 @command("بکاپ", "backup", admin=True)
 async def cmd_backup(update, ctx, args):
-    backup_db()
+    await asyncio.to_thread(backup_db)
     ok = await send_backup(ctx.bot, force=True, reason="دستی")
     if not ok:
         return await update.message.reply_text("⚠️ ارسال بکاپ ناموفق بود. توی PV ربات یه‌بار /start بزن و لاگ رو چک کن.")
@@ -5558,7 +5621,7 @@ async def restore_handler(update, ctx):
         ok, n = validate_db_file(tmp)
         if not ok or n < 1:
             return await msg.reply_text("❌ فایل معتبر نیست (سالم نبود یا قهرمانی توش نیست). هیچ تغییری اعمال نشد.")
-        if not backup_db():
+        if not await asyncio.to_thread(backup_db):
             raise RuntimeError("ساخت بکاپ قبل از بازیابی ناموفق بود؛ دیتابیس فعلی دست‌نخورده ماند.")
         backup_ok, _backup_players = validate_db_file(DB_PATH + ".bak")
         if not backup_ok:
@@ -5897,7 +5960,7 @@ def do_wheel(uid, dice, paid=False):
 async def _reveal_wheel(ctx, chat_id, uid, res):
     try:
         await asyncio.sleep(WHEEL_REVEAL_DELAY)
-        name = user_by_id(uid)["name"]
+        name = uname(uid)
         await ctx.bot.send_message(chat_id, f"🎡 نتیجه‌ی چرخ شانس {name}!\n━━━━━━━━━━━━━━\n{res['text']}" + res["note"])
         if "🎊🎉" in res["note"]:
             await send_event_sticker(ctx, chat_id, "levelup", 1.0)
@@ -6445,7 +6508,7 @@ async def cb_marry(update, ctx):
             return await q.answer("این خواستگاری قبلاً تعیین تکلیف شده.", show_alert=True)
         await q.answer()
         who = "خواستگار پشیمون شد" if clicker == from_id else "جواب رد داد"
-        return await safe_edit(q, f"💔 {user_by_id(clicker)['name']} {who}... خواستگاری تموم شد 🥀")
+        return await safe_edit(q, f"💔 {uname(clicker)} {who}... خواستگاری تموم شد 🥀")
     ok, text = do_marry(from_id, to_id)
     if not ok:
         await q.answer(text, show_alert=True)
@@ -6532,7 +6595,7 @@ async def cb_divorce(update, ctx):
     if not res[0]:
         return await q.answer(res[1], show_alert=True)
     await q.answer()
-    await safe_edit(q, f"💔 {user_by_id(uid)['name']} و {res[1]} از هم جدا شدند...\nهر کس راه خودش رو رفت 🥀")
+    await safe_edit(q, f"💔 {uname(uid)} و {res[1]} از هم جدا شدند...\nهر کس راه خودش رو رفت 🥀")
     await send_event_sticker(ctx, q.message.chat_id, "divorce", 1.0)
 
 
@@ -6582,7 +6645,7 @@ async def cmd_guild_create(update, ctx, args):
         with tx():
             if guild_of(uid):
                 raise _Early(update.message.reply_text("قبل از ساخت انجمن باید از انجمن فعلی خارج بشی."))
-            if db.execute("SELECT 1 FROM guilds WHERE name=?", (name,)).fetchone():
+            if db.execute("SELECT 1 FROM guilds WHERE name=? COLLATE NOCASE", (name,)).fetchone():
                 raise _Early(update.message.reply_text("این نام انجمن قبلاً انتخاب شده."))
             if GUILD_CREATE_COST and not spend(uid, GUILD_CREATE_COST):
                 raise _Early(update.message.reply_text(f"ساخت انجمن {GUILD_CREATE_COST:,} سکه هزینه داره."))
@@ -6613,6 +6676,8 @@ async def cmd_guild_join(update, ctx, args):
             if not g:
                 raise _Early(update.message.reply_text("این انجمن در نقشه‌ی الدوریا پیدا نشد."))
             u = user_by_id(uid)
+            if not has_char(u) or is_banned(uid):
+                raise _Early(update.message.reply_text("برای عضویت در انجمن باید شخصیت فعال داشته باشی."))
             lvl = level_of(u["xp"])
             if lvl < int(g["min_level"] or 1):
                 raise _Early(update.message.reply_text(f"🔒 دروازه‌ی این انجمن از لول {g['min_level']} باز می‌شه؛ لول تو {lvl} است."))
@@ -6699,7 +6764,10 @@ async def cb_guild_request(update, ctx):
             u = user_by_id(r["user_id"])
             g = guild_owner_row(m["id"])
             if parts[1] == "yes":
-                if guild_of(r["user_id"]):
+                if not has_char(u) or is_banned(r["user_id"]):
+                    db.execute("UPDATE guild_requests SET status='cancelled',decided=? WHERE id=?", (time.time(), rid))
+                    result, detail = "invalid", "این بازیکن دیگه واجد شرایط عضویت نیست."
+                elif guild_of(r["user_id"]):
                     db.execute("UPDATE guild_requests SET status='cancelled',decided=? WHERE id=?", (time.time(), rid))
                     result, detail = "invalid", "بازیکن اکنون عضو انجمن دیگری است."
                 elif level_of(u["xp"]) < int(g["min_level"] or 1) or guild_count(m["id"]) >= GUILD_MAX_MEMBERS:
@@ -6782,7 +6850,7 @@ async def cmd_guild_invite(update, ctx, args):
         "INSERT INTO guild_invites(guild_id, inviter_id, invitee_id, status, created, expires) "
         "VALUES(?,?,?,'pending',?,?)", (g["id"], uid, target.id, now, now + 48 * 3600)).lastrowid
     invite_text = (f"🏰 دعوت‌نامه انجمن\nانجمن: «{g['name']}» (شناسه {g['id']})\n"
-                   f"دعوت‌کننده: {user_by_id(uid)['name']}\nحداقل لول: {g['min_level']}\n"
+                   f"دعوت‌کننده: {uname(uid)}\nحداقل لول: {g['min_level']}\n"
                    f"شناسه دعوت: {rid}\n\nبرای بررسی: دعوت‌های انجمن\n"
                    f"برای قبول: قبول دعوت {rid}\nبرای رد: رد دعوت {rid}\n⏳ اعتبار دعوت: ۴۸ ساعت")
     try:
@@ -6854,7 +6922,7 @@ async def cmd_guild_invite_accept(update, ctx, args):
                                (uid, rid))
     if early_message:
         return await update.message.reply_text(early_message)
-    notify(inv["inviter_id"], f"✅ {user_by_id(uid)['name']} دعوت انجمن «{g['name']}» رو قبول کرد و عضو شد.")
+    notify(inv["inviter_id"], f"✅ {uname(uid)} دعوت انجمن «{g['name']}» رو قبول کرد و عضو شد.")
     await update.message.reply_text(f"🎉 به انجمن «{g['name']}» پیوستی!")
 
 
@@ -6930,7 +6998,7 @@ async def cmd_guild_deputy(update, ctx, args):
         db.execute("UPDATE guild_members SET role='deputy' WHERE user_id=? AND guild_id=?",
                    (target_id, member["id"]))
     notify(target_id, "🛡 رهبر انجمن تو رو به‌عنوان معاون انتخاب کرد.")
-    await msg.reply_text(f"🛡 {user_by_id(target_id)['name']} معاون انجمن شد.")
+    await msg.reply_text(f"🛡 {uname(target_id)} معاون انجمن شد.")
 
 
 @command("اخراج انجمن", "guildkick")
@@ -6957,7 +7025,7 @@ async def cmd_guild_kick(update, ctx, args):
     db.execute("UPDATE guild_invites SET status='cancelled' WHERE invitee_id=? AND guild_id=? AND status='pending'",
                (target_id, member["id"]))
     notify(target_id, f"🚪 از انجمن «{member['name']}» اخراج شدی.")
-    await msg.reply_text(f"🚪 {user_by_id(target_id)['name']} از انجمن اخراج شد.")
+    await msg.reply_text(f"🚪 {uname(target_id)} از انجمن اخراج شد.")
 
 
 @command("انتقال رهبری", "guildtransfer")
@@ -6981,7 +7049,7 @@ async def cmd_guild_transfer(update, ctx, args):
         db.execute("UPDATE guild_members SET role='owner' WHERE user_id=?", (target_id,))
         db.execute("UPDATE guilds SET owner_id=? WHERE id=?", (target_id, member["id"]))
     notify(target_id, f"👑 تو رهبر جدید انجمن «{member['name']}» شدی.")
-    await msg.reply_text(f"👑 رهبری انجمن به {user_by_id(target_id)['name']} منتقل شد. تو معاون شدی.")
+    await msg.reply_text(f"👑 رهبری انجمن به {uname(target_id)} منتقل شد. تو معاون شدی.")
 
 
 @command("ترک انجمن", "leaveguild")
@@ -7156,7 +7224,7 @@ async def cmd_unban(update, ctx, args):
     try:
         await ctx.bot.unban_chat_member(update.effective_chat.id, tid, only_if_banned=True)
     except Exception:
-        pass
+        logging.debug("unban_chat_member failed", exc_info=True)
     await msg.reply_text("✅ محدودیت بازی و گروه برداشته شد.")
 
 
@@ -7383,6 +7451,7 @@ def adv_load(uid):
     if not r:
         return None
     run = dict(r)
+    run["hp"], run["max_hp"] = int(run["hp"]), int(run["max_hp"])   # سفرهای قدیمی ممکنه HP اعشاری داشته باشن
     run["loot"] = json.loads(run["loot"] or "[]")
     run["stats"] = json.loads(run["stats"] or "{}")
     run["node"] = json.loads(run["node"]) if run["node"] else {}
@@ -7591,7 +7660,7 @@ def adv_start(uid, u, zone_id, chat_id=0):
     if left > 0:
         return {"kind": "alert", "text": f"⏳ {fmt_time(left)} دیگه می‌تونی بری ماجراجویی."}
     clinic = city_building_level(chat_id, "درمانگاه") if chat_id else 0
-    max_hp = 82 + level_of(u["xp"]) * 2.7 + best_power(uid, "armor") + clinic * 2
+    max_hp = int(82 + level_of(u["xp"]) * 2.7 + best_power(uid, "armor") + clinic * 2)
     set_time(uid, "last_adv")
     db.execute("INSERT INTO adventure_runs(user_id, zone, step, hp, max_hp, phase, ts) VALUES(?,?,1,?,?,'route',?)",
                (uid, zid, max_hp, max_hp, time.time()))
@@ -8424,7 +8493,7 @@ SCHEDULED_EVENTS = [
      "جشن پاییزی دوستی و مهر", True),
     ("yalda", "🍉 شب یلدا", 2.0, lambda j, w, h: (j[1] == 9 and j[2] == 30) or (j[1] == 10 and j[2] == 1),
      "بلندترین شب سال؛ پاداش دوبرابر", True),
-    ("chaharshanbe", "🔥 چهارشنبه‌سوری", 1.75, lambda j, w, h: j[1] == 12 and w == 1 and j[2] >= 23,
+    ("chaharshanbe", "🔥 چهارشنبه‌سوری", 1.75, lambda j, w, h: j[1] == 12 and w == 1 and j[2] >= 22,
      "آتش و شادی آخر سال", True),
     ("friday", "🌟 جمعه‌ی طلایی", None, lambda j, w, h: w == 4,
      "هر جمعه (به وقت ایران)", False),
@@ -8433,12 +8502,19 @@ SCHEDULED_EVENTS = [
 ]
 
 
+def _festival_ok(key, t):
+    """چهارشنبه‌سوری فقط آخرین سه‌شنبه‌ی سال است (هفته‌ی بعد دیگه اسفند نیست)."""
+    if key == "chaharshanbe":
+        return _event_clock(t + 7 * 86400)[0][1] == 1
+    return True
+
+
 def active_events(now=None):
     now = time.time() if now is None else now
     j, w, h = _event_clock(now)
     out = []
     for key, name, mult, cond, desc, _fest in SCHEDULED_EVENTS:
-        if cond(j, w, h):
+        if cond(j, w, h) and _festival_ok(key, now):
             out.append((key, name, GOLDEN_FRIDAY if mult is None else mult, desc))
     return out
 
@@ -8465,7 +8541,7 @@ def upcoming_events(now=None, limit=4):
         t = now + d * 86400
         j, w, _h = _event_clock(t)
         for key, name, mult, cond, _desc, _f in festivals:
-            if key in seen or not cond(j, w, 12):
+            if key in seen or not cond(j, w, 12) or not _festival_ok(key, t):
                 continue
             seen.add(key)
             out.append((name, mult, f"{fa(j[2])} {JALALI_MONTHS[j[1] - 1]}", d))
@@ -8515,7 +8591,7 @@ async def event_announce_job(context):
                 try:
                     await context.bot.send_message(c["chat_id"], text, parse_mode="HTML")
                 except Exception:
-                    pass
+                    logging.debug("event announce failed for chat %s", c["chat_id"], exc_info=True)
                 await asyncio.sleep(0.05)
     except Exception:
         logging.exception("event_announce_job failed")
@@ -8705,6 +8781,7 @@ def arena_find_opponent(u):
 
 
 def arena_fight(uid):
+    weekly_tick()      # اگه هفته عوض شده، اول جایزه‌ی هفته‌ی قبل پرداخت بشه تا امتیازها ریست نشن
     with tx():
         u = user_by_id(uid)
         if not has_char(u) or level_of(u["xp"]) < ARENA_MIN_LEVEL:
@@ -8743,6 +8820,7 @@ def arena_fight(uid):
 
 
 def arena_panel(uid):
+    weekly_tick()
     u = user_by_id(uid)
     row = arena_row(uid)
     rank = db.execute("SELECT COUNT(*)+1 FROM arena WHERE week=? AND pts>?", (row["week"], row["pts"])).fetchone()[0]
@@ -8758,7 +8836,7 @@ def arena_panel(uid):
              f"🥈 {ARENA_REWARDS[2][0]:,} • 🥉 {ARENA_REWARDS[3][0]:,} • رتبه‌ی ۴ تا ۱۰: ۱٬۵۰۰",
              "هر کس حداقل ۳ نبرد کرده باشه هم جایزه‌ی دلگرمی داره.", ""]
     if last:
-        name, pts = last.split("|")
+        name, pts = last.rsplit("|", 1)
         lines.append(f"👑 قهرمان هفته‌ی قبل: <b>{html.escape(name)}</b> ({pts} امتیاز)")
     if level_of(u["xp"]) < ARENA_MIN_LEVEL:
         lines.append(f"🔒 از لول {ARENA_MIN_LEVEL} می‌تونی وارد میدان بشی.")
@@ -8833,7 +8911,7 @@ def settle_arena(week):
         if place == 1:
             db.execute("INSERT OR IGNORE INTO cosmetics(user_id, kind, key) VALUES(?, 'title', 'arena_champ')",
                        (r["user_id"],))
-            name = user_by_id(r["user_id"])["name"].replace("|", " ")
+            name = uname(r["user_id"]).replace("|", " ")
             meta_set("arena_last", f"{name}|{r['pts']}")
     db.execute("DELETE FROM arena WHERE week=?", (week,))        # تسویه‌شده؛ هیچ‌وقت دوبار پرداخت نمی‌شه
 
@@ -8910,7 +8988,7 @@ def war_text(uid):
         lines.append("🛡 هنوز عضو انجمن نیستی؛ با «انجمن‌ها» یکی رو پیدا کن یا «ساخت انجمن» بزن.")
     last = meta_get("gw_last", "")
     if last:
-        name, pts = last.split("|")
+        name, pts = last.rsplit("|", 1)
         lines.append(f"👑 برنده‌ی هفته‌ی قبل: <b>{html.escape(name)}</b> ({pts} امتیاز)")
     lines += ["", "📈 <b>امتیاز از کجا میاد؟</b>",
               "• ماجراجویی کامل: شماره‌ی منطقه • باس منطقه: +۵",
