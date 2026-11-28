@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-ELDORIA: RISE OF KINGDOMS – نسخه‌ی توسعه‌یافته (v14.0 — ABYSS EXTREME / ADVENTURE STORY / ULTRA LOOT)
+ELDORIA: RISE OF KINGDOMS – نسخه‌ی توسعه‌یافته (v17.0 — MYTHIC EQUIPMENT / BLACK MARKET)
 
 متغیرهای محیطی:
   BOT_TOKEN        توکن ربات (اجباری)
   ADMIN_IDS        آیدی عددی ادمین‌ها، با کاما جدا شده (اختیاری)
+  CARD_NUMBER      شماره کارت دریافت‌کننده (برای پرداخت دستی بازار سیاه)
+  CARD_HOLDER      نام صاحب کارت
   PROXY_URL        مثلاً socks5://127.0.0.1:1080 (اختیاری)
   DB_PATH          مسیر دیتابیس (پیش‌فرض: game.db)
   STICKER_SETS     نام پک‌های استیکر (با کاما). پیش‌فرض خالی (استیکر تقریباً خاموش)
@@ -35,11 +37,11 @@ from urllib.parse import quote
 
 try:
     from telegram import InlineKeyboardButton as _InlineButton
-    from telegram import InlineKeyboardMarkup as Markup
+    from telegram import InlineKeyboardMarkup as Markup, LabeledPrice
     from telegram import Update
     from telegram.error import NetworkError
     from telegram.ext import (Application, CallbackQueryHandler, ChatMemberHandler,
-                              ContextTypes, MessageHandler, filters)
+                              ContextTypes, MessageHandler, PreCheckoutQueryHandler, filters)
 except ImportError as _exc:      # نصب نبودن کتابخونه رو با پیام روشن اعلام می‌کنیم
     raise SystemExit("کتابخونه‌ی python-telegram-bot نصب نیست یا قدیمیه.\n"
                      "نصب: pip install -r requirements.txt\n(" + str(_exc) + ")")
@@ -88,6 +90,8 @@ TOKEN = os.getenv("BOT_TOKEN")
 PROXY_URL = os.getenv("PROXY_URL")
 DB_PATH = os.getenv("DB_PATH", "game.db")
 ADMIN_IDS = {int(x) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
+CARD_NUMBER = re.sub(r"\D", "", os.getenv("CARD_NUMBER", ""))
+CARD_HOLDER = os.getenv("CARD_HOLDER", "").strip()
 
 # ======================= تنظیمات بازی (همه قابل تغییر) =======================
 WORK_COOLDOWN = 300
@@ -229,9 +233,9 @@ TITLES = [(1, "تازه‌وارد"), (3, "کارگر"), (5, "ماجراجو"), 
 JOBS = {
     "کارگر": (5, "۴+ سکه در هر کار"),
     "معدنچی": (8, "۹+ سکه در هر کار"),
-    "نگهبان": (8, "۱۰٪ دفاع بیشتر در برابر دزدی"),
+    "نگهبان": (8, "۱۰٪ دفاع بیشتر در برابر دزدی و ۲۵٪ شانس بیشتر در «دستگیری» مجرم‌ها"),
     "تاجر": (10, "پوینت رایگان دو برابر"),
-    "راهزن": (10, "۱۰٪ شانس بیشتر در دزدی"),
+    "راهزن": (10, "۹۰٪ موفقیت در هر دزدی (قفل هم مانعش نیست)، ۲۵٪ غنیمت بیشتر، فاصله‌ی کوتاه‌تر و شانس غنیمت دوبرابر"),
 }
 JOB_WORK = {"کارگر": 4, "معدنچی": 9}
 JOB_CHANGE_COST = 300
@@ -313,6 +317,111 @@ for _cls, _parts in CLASS_GEAR.items():
         _spec = {"weapon": _W, "armor": _A, "charm": _C}[_cat]
         for _i, (_nm, (_lv, _pw, _pr)) in enumerate(zip(_names, _spec), 1):
             _gear(f"{_cls[:3]}_{_cat[0]}{_i}", _nm, _cat, _pr, _lv, _pw, ("cls", _cls))
+
+# ================== ELDORIA: CLASS RELIC EXPANSION ==================
+# 45 تجهیزات ویژه: برای هر کلاس 3 سلاح + 3 زره + 3 طلسم؛
+# هر دسته شامل 1 Legendary و 2 Mythic. همه در سیستم موجود ITEMS/SHOP/INVENTORY
+# ثبت می‌شوند و با ITEM_REQ محدود به کلاس مربوط هستند.
+ELDORIA_CLASS_RELICS = {
+    "warrior": {
+        "weapon": [
+            ("w01", "⚔️ جهان‌شکاف | Worldsplitter", 30, 28, 480000, "افسانه‌ای", "تیغه‌ای که در افسانه‌ها مرز پادشاهی‌ها را می‌شکافت."),
+            ("w02", "🪓 سقوط خدایان | Godfall", 38, 36, 1250000, "اسطوره‌ای", "تبر عظیم؛ در نبرد با باس‌ها قدرت بیشتری دارد."),
+            ("w03", "🔥 خشم فرمانروا | Sovereign's Wrath", 44, 42, 2800000, "اسطوره‌ای", "سلاح سلطنتی که قدرت دوئل را به اوج می‌رساند."),
+        ],
+        "armor": [
+            ("a01", "🛡 دیوار تایتان | Titan's Wall", 32, 46, 620000, "افسانه‌ای", "زره سنگین با نقش تایتان‌های نگهبان."),
+            ("a02", "👑 سپر نخستین پادشاه | First King's Aegis", 40, 56, 1600000, "اسطوره‌ای", "یادگار نخستین فرمانروای الدوریا."),
+            ("a03", "🐉 جنگ‌آور ابدی | Eternal Warbringer", 46, 64, 3200000, "اسطوره‌ای", "زرهی که در میدان نبرد افسانه‌ای شد."),
+        ],
+        "charm": [
+            ("c01", "🦁 پیمان قلب‌شیر | Lionheart Oath", 30, 28, 520000, "افسانه‌ای", "هنگام خطر، اراده‌ی جنگجو را تقویت می‌کند."),
+            ("c02", "🏵 تاج پادشاه فراموش‌شده | Forgotten Crown", 39, 38, 1450000, "اسطوره‌ای", "نشان فرمانروایی گمشده؛ پاداش و اعتبار بیشتر."),
+            ("c03", "🌋 نشان آخرین نبرد | Last Battle Sigil", 45, 45, 2900000, "اسطوره‌ای", "نشان نبرد نهایی؛ پاداش فعالیت‌های جنگی بیشتر."),
+        ],
+    },
+    "mage": {
+        "weapon": [
+            ("w01", "🌠 عصای ستاره‌باف | Starweaver", 30, 28, 500000, "افسانه‌ای", "عصایی که رشته‌های ستارگان را به هم می‌بافد."),
+            ("w02", "🌌 عصای ستاره‌ی خلأ | Voidstar Scepter", 39, 37, 1350000, "اسطوره‌ای", "قدرت جادوی خلأ را در هسته‌ای بنفش مهار می‌کند."),
+            ("w03", "☄️ فاجعه‌ی آسمانی | Celestial Cataclysm", 45, 43, 3000000, "اسطوره‌ای", "عصای نادرِ جادوهای آسمانی و نبرد با باس‌ها."),
+        ],
+        "armor": [
+            ("a01", "❄️ ردای پرده‌ی یخ | Frostveil Robe", 31, 46, 600000, "افسانه‌ای", "ردای یخی با دوخت رون‌های باستانی."),
+            ("a02", "🔷 ردای آفرینش اسرار | Genesis Robe", 40, 56, 1550000, "اسطوره‌ای", "مانتویی از نور آبی و خطوط جادویی زنده."),
+            ("a03", "🪐 فرمانروای اختران | Astral Sovereign", 46, 64, 3250000, "اسطوره‌ای", "زره اختران؛ ویژه‌ی جادوگران استاد."),
+        ],
+        "charm": [
+            ("c01", "📖 دفتر اسرار جادویی | Arcane Codex", 30, 28, 520000, "افسانه‌ای", "دفتر رمزآلود با صفحات شناور و مهر جادو."),
+            ("c02", "🔮 چشم خلأ ابدی | Eternal Void Eye", 39, 38, 1500000, "اسطوره‌ای", "چشمی جادویی که دانش ممنوعه را آشکار می‌کند."),
+            ("c03", "💠 واپسین طلسم | The Last Spell", 45, 45, 3100000, "اسطوره‌ای", "تعویذی برای افزایش پاداش فعالیت‌های جادویی."),
+        ],
+    },
+    "hunter": {
+        "weapon": [
+            ("w01", "🏹 ماه‌شکاف | Moonpiercer", 30, 28, 490000, "افسانه‌ای", "کمان نقره‌ای با زهی از نور ماه."),
+            ("w02", "🌤 کمان آسمان | Heaven's Longbow", 39, 37, 1300000, "اسطوره‌ای", "کمان بلند با پرهای طلایی و انرژی آسمانی."),
+            ("w03", "🧭 سرنوشت‌شکاف | Fatepiercer", 45, 43, 2950000, "اسطوره‌ای", "تیرهایش مسیر شکار را در افسانه‌ها تعیین می‌کنند."),
+        ],
+        "armor": [
+            ("a01", "🐺 شنل نیش وحشی | Wildfang Mantle", 31, 46, 590000, "افسانه‌ای", "شنل شکارچی با نقش پنجه‌ی گرگ."),
+            ("a02", "🐲 پوست اژدها | Dragon's Hide", 40, 56, 1500000, "اسطوره‌ای", "زره سبک با فلس‌های اژدهای سبز-طلایی."),
+            ("a03", "🌅 آخرین افق | The Last Horizon", 46, 64, 3150000, "اسطوره‌ای", "شنل افق‌های دور؛ پاداش اکتشاف بیشتر."),
+        ],
+        "charm": [
+            ("c01", "🦅 داوری عقاب | Eagle's Judgment", 30, 28, 510000, "افسانه‌ای", "نشان عقاب برای شکارهای دقیق و پاداش کار."),
+            ("c02", "🐉 چشم اژدها | Dragon's Eye", 39, 38, 1450000, "اسطوره‌ای", "چشم جواهرنشان؛ شانس غنیمت ارزشمندتر."),
+            ("c03", "🌍 جهان‌جوی | Worldseeker", 45, 45, 3000000, "اسطوره‌ای", "قطب‌نمای باستانی برای پاداش فعالیت و کار."),
+        ],
+    },
+    "ninja": {
+        "weapon": [
+            ("w01", "🌑 نیش شب | Nightfang", 30, 28, 500000, "افسانه‌ای", "کاتانای سیاه با رگه‌ی سرخ در لبه."),
+            ("w02", "🌘 سایه‌ی کسوف | Eclipse Shadow", 39, 37, 1400000, "اسطوره‌ای", "تیغه‌ی کسوف که در تاریکی برق می‌زند."),
+            ("w03", "🗡 هزار سایه | Thousand Shadows", 45, 43, 3050000, "اسطوره‌ای", "تیغه‌ی افسانه‌ای با طرح هزار شبح."),
+        ],
+        "armor": [
+            ("a01", "🌫 پرده‌ی دود | Veil of Smoke", 31, 46, 610000, "افسانه‌ای", "شنل دودی با لبه‌های بنفش و نقره‌ای."),
+            ("a02", "🕳 رهرو اعماق | Abysswalker", 40, 56, 1580000, "اسطوره‌ای", "لباس سبک با نقش دروازه‌ی اعماق."),
+            ("a03", "🌙 فرمانروای شب | Nocturne Sovereign", 46, 64, 3250000, "اسطوره‌ای", "زره شب‌تاب برای استادان عملیات مخفی."),
+        ],
+        "charm": [
+            ("c01", "🎭 نقاب نیلوفر سیاه | Black Lotus Mask", 30, 28, 520000, "افسانه‌ای", "نقابی با گل نیلوفر و خطوط سایه."),
+            ("c02", "🕯 زمزمه‌ی مرگ | Deathwhisper", 39, 38, 1480000, "اسطوره‌ای", "تعویذی برای پاداش عملیات پنهانی."),
+            ("c03", "♟ امپراتور سایه | Shadow Emperor", 45, 45, 3100000, "اسطوره‌ای", "مهر امپراتور نینجاها؛ طلسمی بسیار کمیاب."),
+        ],
+    },
+    "alchemist": {
+        "weapon": [
+            ("w01", "🧪 شیشه‌ی قلب اخگر | Emberheart Flask", 30, 28, 500000, "افسانه‌ای", "شیشه‌ی آتشین با جوهر سرخ و طلایی."),
+            ("w02", "🜁 کاتالیزور آفرینش | Origin Catalyst", 39, 37, 1380000, "اسطوره‌ای", "کاتالیزور با هسته‌ی سبز برای فرمول‌های نادر."),
+            ("w03", "⚗️ پیوند دگرگونی | Nexus of Transmutation", 45, 43, 3050000, "اسطوره‌ای", "ابزار دگرگونی با نقش حلقه‌های کیهانی."),
+        ],
+        "armor": [
+            ("a01", "🥼 شنل کیمیاگر | Alchemist's Mantle", 31, 46, 600000, "افسانه‌ای", "شنل آزمایشگاهی با گلدوزی رون‌های سبز."),
+            ("a02", "🧬 نخستین فرمول | Eldoria's First Formula", 40, 56, 1550000, "اسطوره‌ای", "زرهی با فرمول‌های نورانی روی صفحات شیشه‌ای."),
+            ("a03", "💚 قلب فیلسوف | Philosopher's Heart", 46, 64, 3200000, "اسطوره‌ای", "زرهی که قلب فیلسوف را در مرکز خود نگه می‌دارد."),
+        ],
+        "charm": [
+            ("c01", "💍 انگشتر تبدیل | Transmuter's Ring", 30, 28, 520000, "افسانه‌ای", "حلقه‌ی طلایی با سنگ سبز تبدیل."),
+            ("c02", "🔥 ماده‌ی ققنوس | Phoenix Reagent", 39, 38, 1500000, "اسطوره‌ای", "ماده‌ی کمیاب برای تقویت پاداش کیمیاگری."),
+            ("c03", "♾️ اکسیر بی‌پایان | Infinity Elixir", 45, 45, 3150000, "اسطوره‌ای", "اکسیر افسانه‌ای؛ نماد دانش نهایی کیمیاگر."),
+        ],
+    },
+}
+
+ELDORIA_ITEM_LORE = {}
+for _cls, _slots in ELDORIA_CLASS_RELICS.items():
+    for _slot, _items in _slots.items():
+        for _num, (_suffix, _name, _lvl, _power, _price, _tier, _lore) in enumerate(_items, 1):
+            _key = f"eld_{_cls[:3]}_{_slot[:1]}_{_suffix}"
+            _cat = {"weapon": "weapon", "armor": "armor", "charm": "charm"}[_slot]
+            _gear(_key, _name, _cat, _price, _lvl, _power, ("cls", _cls))
+            ITEMS[_key] = (ITEMS[_key][0], _cat, _price, _lvl, _power, _lore)
+            ITEM_RARITY[_key] = "🟧" if _tier == "افسانه‌ای" else "🟥"
+            ELDORIA_ITEM_LORE[_key] = _lore
+
+# ---------------- END CLASS RELIC EXPANSION ----------------
 
 JOB_GEAR = [  # (کلید، اسم، دسته، لول، قدرت، قیمت، شغل)
     ("kar_t1", "🔨 چکش کارگری", "tool", 6, 8, 5000, "کارگر"),
@@ -513,7 +622,7 @@ CLASSES = {
     "warrior": ("⚔️ جنگجو", "+۵ قدرت در دوئل و ۵٪ کاهش خسارت (ماجراجویی/سرداب)"),
     "mage": ("🔮 جادوگر", "+۱ XP اضافه در هر فعالیت"),
     "hunter": ("🏹 شکارچی", "+۲ سکه اضافه در هر کار"),
-    "ninja": ("🥷 نینجا", "+۵٪ شانس دزدی و ۲۵٪ شانس فرار از جریمه"),
+    "ninja": ("🥷 نینجا", "+۱۵٪ شانس دزدی و ۶۰٪ شانس فرار از جریمه"),
     "alchemist": ("⚗️ کیمیاگر", "۲۰٪ تخفیف مصرفی‌ها و معجون قوی‌تر (جان ۴۰ به‌جای ۲۵)"),
 }
 GENDERS = {"m": "👨 مرد", "f": "👩 زن"}
@@ -659,6 +768,15 @@ CREATE TABLE IF NOT EXISTS users(
     id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', coins INTEGER NOT NULL DEFAULT 100);
 CREATE TABLE IF NOT EXISTS items(
     user_id INTEGER, item TEXT, qty INTEGER DEFAULT 0, PRIMARY KEY(user_id, item));
+CREATE TABLE IF NOT EXISTS stars_payments(
+    telegram_charge_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, item TEXT NOT NULL,
+    amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'XTR', created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS manual_relic_orders(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, item TEXT NOT NULL,
+    amount_toman INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'awaiting_receipt',
+    receipt_kind TEXT NOT NULL DEFAULT '', receipt_data TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL, decided REAL NOT NULL DEFAULT 0, admin_id INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS idx_manual_orders_user_status ON manual_relic_orders(user_id,status);
 CREATE TABLE IF NOT EXISTS cities(chat_id INTEGER PRIMARY KEY, level INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS last_point(
     user_id INTEGER, chat_id INTEGER, ts REAL, PRIMARY KEY(user_id, chat_id));
@@ -1730,6 +1848,10 @@ async def private_router(update, ctx):
     msg, user = update.message, update.effective_user
     if is_banned(user.id) and not is_admin(user.id):
         return
+    if await handle_manual_receipt(update,ctx):
+        return
+    if not msg.text:
+        return
     text = msg.text.translate(NORMALIZE).strip()
     parts = text.split()
     first = parts[0].lstrip("/").split("@")[0].lower() if parts else ""
@@ -1762,6 +1884,8 @@ async def callbacks(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if is_banned(q.from_user.id) and not is_admin(q.from_user.id):
         return await q.answer()
     data = q.data or ""
+    if data.startswith(("payok:", "payno:")):
+        return
     chat = q.message.chat
     if chat.type == "private":
         if data.startswith("char_"):
@@ -1857,6 +1981,11 @@ async def cmd_start(update, ctx, args):
     user, msg = update.effective_user, update.message
     if not user or user.is_bot or not msg:
         return
+    if args and args[0].startswith("bm_"):
+        bits=args[0].split("_",2)
+        if len(bits)==3 and bits[1].isdigit() and int(bits[1])==user.id:
+            return await open_manual_relic_order(update,ctx,user.id,bits[2])
+        return await msg.reply_text("لینک خرید نامعتبر است؛ خرید را از پنل خودت در بازار سیاه آغاز کن.")
     u = get_user(user)
     if update.effective_chat.type != "private":
         if has_char(u):
@@ -2290,6 +2419,8 @@ def shop_main_view(uid):
     race = RACES.get(u["race"]) if u else None
     race_name = f"{race[0]} {race[1]}" if race else "—"
     kb = [[Btn(label, f"shop:{uid}:{cat}:0")] for cat, label in CATEGORIES.items()]
+    # Mythic class relics are exclusively sold in the Black Market.
+    kb.append([Btn("🕯️ بازار سیاه • یادگارهای ممنوعه", f"bm:{uid}:0")])
     rar = "  ".join(f"{v[0]} {v[1]}" for v in RARITY.values())
     text = (f"🏪 بازار بزرگ الدوریا\n━━━━━━━━━━━━━━\n"
             f"💰 سکه‌ات: {u['coins']:,}   ⭐ لول: {level_of(u['xp'])}\n"
@@ -2297,6 +2428,7 @@ def shop_main_view(uid):
             f"📖 درجه‌های کمیابی:\n{rar}\n\n"
             "دسته‌ی مورد نظرت رو انتخاب کن:\n"
             "💡 وسایل مخصوص کلاس خودت فقط برای تو نمایش داده می‌شه.\n"
+            "✨ مجموعه‌ی آثار باستانی الدوریا: سلاح، زره و طلسم‌های افسانه‌ای/اسطوره‌ای.\n"
             "🗺 غنیمت‌های ویژه فقط از ماجراجویی و سرداب میان.")
     return text, Markup(kb)
 
@@ -2305,7 +2437,8 @@ def shop_cat_view(cat, u, page=0):
     uid, lvl, have = u["id"], level_of(u["xp"]), owned(u["id"])
     entries, hidden = [], 0
     for key, (name, c, _p, minlvl, power, desc) in sorted(ITEMS.items(), key=lambda kv: (kv[1][3], kv[1][2])):
-        if c != cat or key in HIDDEN_ITEMS:
+        # Class relic expansion is black-market-exclusive; never list it in city shop.
+        if c != cat or key in HIDDEN_ITEMS or key in ELDORIA_ITEM_LORE:
             continue
         if not item_usable(u, key):
             hidden += 1
@@ -2373,6 +2506,9 @@ async def cb_shop(update, ctx):
 
 
 def buy_item(uid, key):
+    # Server-side guard: even forged regular-shop callbacks cannot buy relics.
+    if key in ELDORIA_ITEM_LORE:
+        return False, "🕯️ این یادگار فقط از بازار سیاه قابل خرید است."
     if key not in ITEMS or key in HIDDEN_ITEMS:
         return False, "🚫 این وسیله نامعتبره."
     name, cat, _, minlvl, power, _ = ITEMS[key]
@@ -2417,6 +2553,326 @@ async def cb_buy(update, ctx):
         text, kb = shop_cat_view(ITEMS[parts[2]][1], user_by_id(q.from_user.id), page)
         await safe_edit(q, text, kb)
 
+
+
+# ============================== بازار سیاه الدوریا ==============================
+BLACK_MARKET_MARKUP = 1.18  # قیمت ویژه‌ی دلالان: ۱۸٪ بالاتر از قیمت پایه
+BLACK_MARKET_PER_PAGE = 4
+
+
+def black_market_price(key):
+    """قیمت سکه‌ای قدیمی بازار سیاه؛ یادگارهای ویژه با Stars فروخته می‌شوند."""
+    base = int(ITEMS[key][2] * season_perk("shop"))
+    return max(base + 1, int(base * BLACK_MARKET_MARKUP))
+
+
+def black_market_stars_price(key):
+    """قیمت یادگارهای Endgame بر اساس قدرت واقعی آیتم؛ XTR عدد صحیح است."""
+    if key not in ELDORIA_ITEM_LORE:
+        return 0
+    power = int(ITEMS[key][4])
+    # یادگارهای نهایی و بسیار قدرتمند؛ قدرت بالاتر، قیمت Stars بالاتر.
+    if power <= 30:
+        return 80
+    if power <= 38:
+        return 120
+    if power <= 45:
+        return 160
+    if power <= 52:
+        return 200
+    if power <= 58:
+        return 260
+    return 350
+
+
+def black_market_card_price_toman(key):
+    """مبلغ کارت‌به‌کارت (تومان)؛ پله‌بندی معادل تقریبی ارزش Stars بازار سیاه."""
+    stars = black_market_stars_price(key)
+    return {80: 300_000, 120: 450_000, 160: 600_000,
+            200: 750_000, 260: 1_000_000, 350: 1_300_000}.get(stars, 0)
+
+
+async def open_manual_relic_order(update, ctx, uid, key):
+    msg = update.effective_message
+    if not CARD_NUMBER or len(CARD_NUMBER) != 16 or not CARD_HOLDER:
+        return await msg.reply_text("⚠️ پرداخت کارت‌به‌کارت هنوز تنظیم نشده. مدیر باید CARD_NUMBER و CARD_HOLDER را در فایل .env وارد کند.")
+    if not ADMIN_IDS:
+        return await msg.reply_text("⚠️ پرداخت فعلاً غیرفعال است؛ مدیر باید ADMIN_IDS را در فایل .env تنظیم کند تا رسید بررسی شود.")
+    u = user_by_id(uid)
+    if key not in ELDORIA_ITEM_LORE or not u or ITEM_REQ.get(key) != ("cls", u["cls"]):
+        return await msg.reply_text("این یادگار برای شخصیت تو موجود نیست.")
+    if qty(uid, key) > 0:
+        return await msg.reply_text("این یادگار را قبلاً داری.")
+    if level_of(u["xp"]) < ITEMS[key][3] and not is_admin(uid):
+        return await msg.reply_text(f"این یادگار از لول {ITEMS[key][3]} باز می‌شود.")
+    amount = black_market_card_price_toman(key)
+    with tx():
+        cur = db.execute("INSERT INTO manual_relic_orders(user_id,item,amount_toman,status,created) VALUES(?,?,?,'awaiting_receipt',?)",
+                         (uid,key,amount,time.time()))
+        order_id = cur.lastrowid
+    text = (f"🧾 <b>سفارش بازار سیاه #{order_id}</b>\n━━━━━━━━━━━━━━\n"
+            f"🗡️ {html.escape(ITEMS[key][0])}\n💳 مبلغ: <b>{amount:,} تومان</b>\n\n"
+            f"🏦 شماره کارت: <code>{html.escape(CARD_NUMBER)}</code>\n"
+            f"👤 صاحب کارت: <b>{html.escape(CARD_HOLDER)}</b>\n\n"
+            "پس از واریز، عکس رسید یا کد پیگیری/شماره مرجع را همین‌جا بفرست.\n"
+            "⚠️ آیتم پس از بررسی و تأیید مدیر تحویل می‌شود؛ فقط زدن دکمه خرید کافی نیست.")
+    await msg.reply_text(text, parse_mode="HTML")
+
+
+async def handle_manual_receipt(update, ctx):
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user or msg.chat.type != "private" or is_admin(user.id):
+        return False
+    row = db.execute("SELECT id,item,amount_toman FROM manual_relic_orders WHERE user_id=? AND status='awaiting_receipt' ORDER BY id DESC LIMIT 1", (user.id,)).fetchone()
+    if not row:
+        return False
+    if msg.photo:
+        kind, data = "photo", msg.photo[-1].file_id
+    elif msg.document:
+        kind, data = "document", msg.document.file_id
+    elif msg.text and not msg.text.startswith("/"):
+        kind, data = "text", msg.text.strip()[:500]
+        if len(data) < 4:
+            await msg.reply_text("کد پیگیری/شماره مرجع کامل‌تر یا عکس رسید را بفرست.")
+            return True
+    else:
+        return False
+    with tx():
+        db.execute("UPDATE manual_relic_orders SET status='review',receipt_kind=?,receipt_data=? WHERE id=? AND status='awaiting_receipt'", (kind,data,row["id"]))
+    await msg.reply_text(f"📨 رسید سفارش #{row['id']} برای بررسی مدیر ارسال شد. آیتم پس از تأیید تحویل داده می‌شود.")
+    for admin_id in ADMIN_IDS:
+        try:
+            note = (f"🧾 رسید پرداخت بازار سیاه #{row['id']}\nبازیکن: {user.id}\n"
+                    f"آیتم: {ITEMS[row['item']][0]}\nمبلغ: {row['amount_toman']:,} تومان\n"
+                    "برای تأیید، رسید واریز را با حساب بانکی بررسی کن.")
+            if kind == "photo":
+                await ctx.bot.send_photo(admin_id, data, caption=note, reply_markup=Markup([[Btn("✅ تأیید و تحویل", f"payok:{row['id']}"), Btn("❌ رد رسید", f"payno:{row['id']}")]]))
+            elif kind == "document":
+                await ctx.bot.send_document(admin_id, data, caption=note, reply_markup=Markup([[Btn("✅ تأیید و تحویل", f"payok:{row['id']}"), Btn("❌ رد رسید", f"payno:{row['id']}")]]))
+            else:
+                await ctx.bot.send_message(admin_id, note + "\nرسید متنی: " + html.escape(data), parse_mode="HTML", reply_markup=Markup([[Btn("✅ تأیید و تحویل", f"payok:{row['id']}"), Btn("❌ رد رسید", f"payno:{row['id']}")]]))
+        except Exception:
+            logging.exception("Could not notify admin about manual order %s", row["id"])
+    return True
+
+
+async def manual_receipt_media_update(update, ctx):
+    """Receives photo/document receipts before the general document handler."""
+    return await handle_manual_receipt(update,ctx)
+
+
+async def manual_order_admin_callback(update, ctx):
+    q=update.callback_query
+    if not q:
+        return
+    if not q.data or not is_admin(q.from_user.id):
+        return await q.answer("فقط مدیر مجاز است.", show_alert=True)
+    if ":" not in q.data:
+        return await q.answer()
+    action, raw_id=q.data.split(":",1)
+    if not raw_id.isdigit():
+        return await q.answer("شناسه سفارش نامعتبر است.",show_alert=True)
+    order_id=int(raw_id)
+    row=db.execute("SELECT * FROM manual_relic_orders WHERE id=?",(order_id,)).fetchone()
+    if not row or row["status"]!="review":
+        return await q.answer("این سفارش در انتظار بررسی نیست.",show_alert=True)
+    if action=="payno":
+        with tx():
+            db.execute("UPDATE manual_relic_orders SET status='rejected',decided=?,admin_id=? WHERE id=? AND status='review'",(time.time(),q.from_user.id,order_id))
+        try: await ctx.bot.send_message(row["user_id"],f"❌ رسید سفارش #{order_id} تأیید نشد. اگر اشتباهی شده، با مدیر ربات تماس بگیر.")
+        except Exception: pass
+        await q.answer("رسید رد شد.")
+        return await q.edit_message_reply_markup(reply_markup=None)
+    key=row["item"]; uid=row["user_id"]
+    u=user_by_id(uid)
+    if not u or key not in ELDORIA_ITEM_LORE or ITEM_REQ.get(key)!=("cls",u["cls"]) or qty(uid,key)>0:
+        return await q.answer("شرایط تحویل تغییر کرده؛ سفارش را دستی بررسی کن.",show_alert=True)
+    with tx():
+        cur=db.execute("UPDATE manual_relic_orders SET status='approved',decided=?,admin_id=? WHERE id=? AND status='review'",(time.time(),q.from_user.id,order_id))
+        already=cur.rowcount!=1
+        if not already:
+            db.execute("INSERT INTO items(user_id,item,qty) VALUES(?,?,1) ON CONFLICT(user_id,item) DO UPDATE SET qty=qty+1",(uid,key))
+            cat=ITEMS[key][1]
+            if cat in SLOTS:
+                cur_eq=db.execute("SELECT item FROM equipped WHERE user_id=? AND slot=?",(uid,cat)).fetchone()
+                if not cur_eq or cur_eq["item"] not in ITEMS or enhanced_power(uid,cur_eq["item"])<enhanced_power(uid,key):
+                    db.execute("INSERT INTO equipped(user_id,slot,item) VALUES(?,?,?) ON CONFLICT(user_id,slot) DO UPDATE SET item=excluded.item",(uid,cat,key))
+    if already:
+        return await q.answer("این سفارش قبلاً پردازش شده.",show_alert=True)
+    try: await ctx.bot.send_message(uid,f"🌟 پرداخت سفارش #{order_id} تأیید شد!\n{ITEMS[key][0]} به کوله‌پشتی‌ات اضافه شد.")
+    except Exception: pass
+    await q.answer("پرداخت تأیید و آیتم تحویل شد.")
+    return await q.edit_message_reply_markup(reply_markup=None)
+
+
+def black_market_view(uid, page=0, bot_username=None):
+    u = user_by_id(uid)
+    if not u:
+        return "بازیکن پیدا نشد.", Markup([[Btn("🔄 دوباره", f"bm:{uid}:0")]])
+    cls = u["cls"]
+    lvl = level_of(u["xp"])
+    # فقط ۴۵ یادگار کلاس‌محور این نسخه؛ آیتم‌های کلاس‌های دیگر اصلاً فاش نمی‌شوند.
+    entries = []
+    for key in ELDORIA_ITEM_LORE:
+        req = ITEM_REQ.get(key)
+        if not req or req != ("cls", cls):
+            continue
+        name, cat, base, minlvl, power, desc = ITEMS[key]
+        entries.append((key, name, cat, minlvl, power, desc))
+    entries.sort(key=lambda x: (x[3], ITEMS[x[0]][2], x[0]))
+    pages = max(1, (len(entries) + BLACK_MARKET_PER_PAGE - 1) // BLACK_MARKET_PER_PAGE)
+    page = max(0, min(int(page), pages - 1))
+    cls_name = CLASSES.get(cls, (cls,))[0]
+    lines = ["🕯️ <b>بازار سیاه الدوریا</b>", "<i>بازار پنهانیِ یادگارهای ممنوعه</i>",
+             "━━━━━━━━━━━━━━━━━━", f"🎭 کلاس: {html.escape(cls_name)} | ⭐ لول: {lvl}",
+             f"💰 موجودی بازی: {u['coins']:,} سکه", "", "🟧 افسانه‌ای  •  🟥 اسطوره‌ای",
+             "💳 خرید کارت‌به‌کارت؛ رسید با تأیید مدیر.", ""]
+    kb=[]
+    chunk=entries[page*BLACK_MARKET_PER_PAGE:(page+1)*BLACK_MARKET_PER_PAGE]
+    for key,name,cat,minlvl,power,desc in chunk:
+        owned_qty=qty(uid,key)
+        lines.append(f"{rarity_label(key)} <b>{html.escape(name)}</b>\n"
+                     f"   ⭐ لول {minlvl} | 💪 قدرت {power} | 💳 {black_market_card_price_toman(key):,} تومان\n"
+                     f"   ✨ {html.escape(desc)}")
+        if owned_qty:
+            lines.append(f"   ✅ در کوله: {owned_qty} عدد\n")
+        elif lvl < minlvl and not is_admin(uid):
+            lines.append(f"   🔒 با رسیدن به لول {minlvl} باز می‌شود\n")
+        else:
+            lines.append("")
+            if bot_username:
+                buy_url=f"https://t.me/{bot_username}?start=bm_{uid}_{key}"
+                kb.append([Btn(f"💳 خرید • {black_market_card_price_toman(key):,} تومان", url=buy_url)])
+            else:
+                kb.append([Btn(f"💳 خرید • {black_market_card_price_toman(key):,} تومان", f"bm_star:{uid}:{key}:{page}")])
+    if not entries:
+        lines.append("فعلاً هیچ یادگار ویژه‌ای برای کلاس تو در این بازار نیست.")
+    nav=[]
+    if page>0: nav.append(Btn("◀️ قبلی",f"bm:{uid}:{page-1}"))
+    if page<pages-1: nav.append(Btn("بعدی ▶️",f"bm:{uid}:{page+1}"))
+    if nav: kb.append(nav)
+    kb.append([Btn("🔄 تازه‌سازی",f"bm:{uid}:{page}")])
+    kb.append([Btn("🏪 فروشگاه شهر",f"shop:{uid}:main:0")])
+    return "\n".join(lines), Markup(kb)
+
+
+@command("بازار سیاه", "black market", "blackmarket", "بازارپنهان")
+async def cmd_black_market(update, ctx, args):
+    uid=get_user(update.effective_user)["id"]
+    text,kb=black_market_view(uid,0,ctx.bot.username)
+    await update.message.reply_text(text,reply_markup=kb,parse_mode="HTML")
+
+
+def buy_black_market_item(uid,key):
+    """مسیر خرید سکه‌ای بازار سیاه غیرفعال است؛ خرید فقط با فاکتور رسمی XTR."""
+    return False, "💳 خرید یادگارهای بازار سیاه از مسیر کارت‌به‌کارت و تأیید مدیر انجام می‌شود."
+
+
+async def cb_black_market(update,ctx):
+    q=update.callback_query
+    parts=(q.data or "").split(":")
+    if not parts or len(parts)<2 or not parts[1].isdigit() or not await _own_panel(q,int(parts[1])):
+        return
+    uid=q.from_user.id
+    if parts[0]=="bm" and len(parts)==3:
+        page=int(parts[2]) if parts[2].isdigit() else 0
+        text,kb=black_market_view(uid,page,ctx.bot.username)
+        await q.answer()
+        return await safe_edit(q,text,kb,parse_mode="HTML")
+    if parts[0] in ("bm_buy", "bm_star") and len(parts)==4:
+        key=parts[2]
+        page=int(parts[3]) if parts[3].isdigit() else 0
+        u=user_by_id(uid)
+        if key not in ELDORIA_ITEM_LORE:
+            return await q.answer("این یادگار در بازار سیاه موجود نیست.",show_alert=True)
+        req=ITEM_REQ.get(key)
+        if not u or not req or req != ("cls",u["cls"]):
+            return await q.answer("این یادگار مخصوص کلاس دیگری است.",show_alert=True)
+        if qty(uid,key)>0:
+            return await q.answer("این یادگار را قبلاً داری.",show_alert=True)
+        if level_of(u["xp"]) < ITEMS[key][3] and not is_admin(uid):
+            return await q.answer(f"این یادگار از لول {ITEMS[key][3]} باز می‌شود.",show_alert=True)
+        await q.answer("برای باز شدن پرداخت خصوصی، بازار سیاه را تازه‌سازی کن و روی دکمهٔ لینک‌دار خرید بزن.",show_alert=True)
+        return
+    await q.answer()
+
+
+
+async def stars_precheckout(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    q=update.pre_checkout_query
+    try:
+        parts=(q.invoice_payload or "").split("|")
+        valid=(len(parts)==3 and parts[0]=="eldoria_bm" and parts[1].isdigit()
+               and int(parts[1])==q.from_user.id and parts[2] in ELDORIA_ITEM_LORE)
+        key=parts[2] if valid else ""
+        u=user_by_id(q.from_user.id) if valid else None
+        valid=bool(valid and u and ITEM_REQ.get(key)==("cls",u["cls"])
+                   and qty(q.from_user.id,key)==0
+                   and (level_of(u["xp"])>=ITEMS[key][3] or is_admin(q.from_user.id))
+                   and q.currency=="XTR" and q.total_amount==black_market_stars_price(key))
+        await q.answer(ok=valid, error_message=None if valid else "فاکتور نامعتبر یا شرایط خرید تغییر کرده است؛ از بازار سیاه دوباره فاکتور بگیر.")
+    except Exception:
+        logging.exception("Stars pre-checkout validation failed")
+        await q.answer(ok=False,error_message="اعتبارسنجی فاکتور ناموفق بود؛ دوباره تلاش کن.")
+
+
+async def stars_successful_payment(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    msg=update.effective_message
+    payment=msg.successful_payment if msg else None
+    if not payment:
+        return
+    uid=update.effective_user.id
+    parts=(payment.invoice_payload or "").split("|")
+    if (len(parts)!=3 or parts[0]!="eldoria_bm" or not parts[1].isdigit()
+            or int(parts[1])!=uid or parts[2] not in ELDORIA_ITEM_LORE
+            or payment.currency!="XTR"):
+        logging.error("Invalid Stars payment payload received for user %s",uid)
+        try:
+            await ctx.bot.refund_star_payment(uid,payment.telegram_payment_charge_id)
+            return await msg.reply_text("⚠️ فاکتور قابل شناسایی نبود؛ پرداخت به‌صورت خودکار بازپرداخت شد.")
+        except Exception:
+            logging.exception("Automatic Stars refund failed for invalid payload")
+            return await msg.reply_text("⚠️ فاکتور قابل شناسایی نبود و بازپرداخت خودکار ناموفق شد؛ شناسه پرداخت را برای پشتیبانی نگه دار.")
+    key=parts[2]
+    expected=black_market_stars_price(key)
+    if payment.total_amount!=expected:
+        logging.error("Stars amount mismatch user=%s item=%s amount=%s expected=%s",uid,key,payment.total_amount,expected)
+        try:
+            await ctx.bot.refund_star_payment(uid,payment.telegram_payment_charge_id)
+            return await msg.reply_text("⚠️ مبلغ با فاکتور تطبیق نداشت؛ پرداخت به‌صورت خودکار بازپرداخت شد.")
+        except Exception:
+            logging.exception("Automatic Stars refund failed")
+            return await msg.reply_text("⚠️ مبلغ با فاکتور تطبیق نداشت. بازپرداخت خودکار ناموفق بود؛ شناسه پرداخت را برای پشتیبانی نگه دار.")
+    duplicate=False
+    duplicate_item=False
+    with tx():
+        cur=db.execute("INSERT OR IGNORE INTO stars_payments(telegram_charge_id,user_id,item,amount,currency,created) VALUES(?,?,?,?,?,?)",
+                       (payment.telegram_payment_charge_id,uid,key,payment.total_amount,payment.currency,time.time()))
+        if cur.rowcount==0:
+            duplicate=True
+        else:
+            u=user_by_id(uid)
+            if not u or ITEM_REQ.get(key)!=("cls",u["cls"]) or qty(uid,key)>0:
+                duplicate_item=True
+            else:
+                db.execute("INSERT INTO items(user_id,item,qty) VALUES(?,?,1) ON CONFLICT(user_id,item) DO UPDATE SET qty=qty+1",(uid,key))
+                cat=ITEMS[key][1]
+                if cat in SLOTS:
+                    cur_eq=db.execute("SELECT item FROM equipped WHERE user_id=? AND slot=?",(uid,cat)).fetchone()
+                    if not cur_eq or cur_eq["item"] not in ITEMS or enhanced_power(uid,cur_eq["item"])<enhanced_power(uid,key):
+                        db.execute("INSERT INTO equipped(user_id,slot,item) VALUES(?,?,?) ON CONFLICT(user_id,slot) DO UPDATE SET item=excluded.item",(uid,cat,key))
+    if duplicate:
+        return await msg.reply_text("✅ این پرداخت قبلاً پردازش شده بود؛ آیتم دوباره تحویل داده نشد.")
+    if duplicate_item:
+        try:
+            await ctx.bot.refund_star_payment(uid,payment.telegram_payment_charge_id)
+            with tx():
+                db.execute("DELETE FROM stars_payments WHERE telegram_charge_id=?",(payment.telegram_payment_charge_id,))
+            return await msg.reply_text("⚠️ کلاس شخصیت با یادگار سازگار نبود یا آن را از قبل داشتی؛ پرداخت به‌صورت خودکار بازپرداخت شد.")
+        except Exception:
+            logging.exception("Automatic Stars refund failed for class mismatch")
+            return await msg.reply_text("⚠️ کلاس شخصیت با یادگار سازگار نبود و بازپرداخت خودکار انجام نشد؛ شناسه پرداخت را برای پشتیبانی نگه دار.")
+    await msg.reply_text(f"🌟 <b>پرداخت استارز موفق!</b>\n{html.escape(ITEMS[key][0])} به کوله‌پشتی‌ات اضافه شد.\n⭐ هزینه: {payment.total_amount} استارز\n🧾 شناسه: <code>{html.escape(payment.telegram_payment_charge_id)}</code>",parse_mode="HTML")
 
 def inventory_view(uid):
     have, eq = owned(uid), equipped_items(uid)
@@ -3165,10 +3621,54 @@ async def cb_city(update, ctx):
 
 
 # ============================== دزدی ==============================
+# ============================== دزدی (بازطراحی v19) ==============================
+ROB_BASE = 0.60                  # شانس پایه‌ی دزدی
+ROB_BANDIT_FLOOR = 0.90          # راهزن همیشه حداقل ۹۰٪ موفق می‌شه (قفل و زره و نگهبان هم مانع نیستن)
+ROB_BANDIT_MAX = 0.95
+ROB_BANDIT_LOOT = 1.25           # غنیمت بیشتر راهزن
+ROB_BANDIT_COOLDOWN = 1200       # راهزن هر ۲۰ دقیقه می‌تونه دزدی کنه (بقیه: ROB_COOLDOWN)
+ROB_BANDIT_JACKPOT = 0.08        # شانس غنیمت دوبرابر برای راهزن
+# شانس باز کردن قفل: (قفل معمولی, قفل آهنین)
+ROB_LOCKPICK = {"bandit": (1.0, 1.0), "ninja": (0.85, 0.70), "other": (0.65, 0.45)}
+ROB_LOCK_FINE = {"lock": 20, "lock2": 80}                 # جریمه‌ی ناتوانی در باز کردن قفل
+ROB_FINE_PCT = {"bandit": 0.01, "other": 0.03}            # جریمه‌ی گیر افتادن (درصد پول خودت)
+ROB_FINE_PER_LEVEL = {"bandit": 30, "other": 60}          # سقف جریمه = این عدد × لول
+ROB_ESCAPE = {"bandit": 0.50, "ninja": 0.60, "other": 0.20}   # شانس فرار بدون جریمه
+
+
+def _is_bandit(u):
+    return (u["job"] or "").strip() == "راهزن"
+
+
+def _rob_role(u):
+    return "bandit" if _is_bandit(u) else ("ninja" if u["cls"] == "ninja" else "other")
+
+
+def rob_chance(me, v):
+    """شانس موفقیت دزدی (بدون قفل). راهزن همیشه ۹۰ تا ۹۵٪؛ بقیه بین ۳۵٪ و ۸۵٪."""
+    if _is_bandit(me):
+        return ROB_BANDIT_FLOOR + (ROB_BANDIT_MAX - ROB_BANDIT_FLOOR) * min(
+            1.0, max(0.0, (best_power(me["id"], "weapon") / 150 + race_mod(me["id"], "rob")) / 0.5))
+    lvl_diff = max(-0.1, min(0.1, (level_of(me["xp"]) - level_of(v["xp"])) * 0.01))
+    chance = ROB_BASE + best_power(me["id"], "weapon") / 150 - best_power(v["id"], "armor") / 300 + lvl_diff
+    if me["cls"] == "ninja":
+        chance += 0.15
+    chance += race_mod(me["id"], "rob")
+    if v["job"] == "نگهبان":
+        chance -= 0.10
+    return max(0.35, min(0.85, chance))
+
+
+def rob_lockpick_chance(me, iron):
+    return ROB_LOCKPICK[_rob_role(me)][1 if iron else 0]
+
+
 def do_rob(me_id, v_id, v_name):
     with tx():
         me, v = user_by_id(me_id), user_by_id(v_id)
-        left = cd_left(me, "last_rob", ROB_COOLDOWN)
+        bandit = _is_bandit(me)
+        role = _rob_role(me)
+        left = cd_left(me, "last_rob", ROB_BANDIT_COOLDOWN if bandit else ROB_COOLDOWN)
         if left > 0:
             return f"⏳ {fmt_time(left)} دیگه می‌تونی دزدی کنی."
         if not has_char(v):
@@ -3180,44 +3680,60 @@ def do_rob(me_id, v_id, v_name):
         safe_left = v["last_robbed"] + ROB_PROTECT - time.time()
         if safe_left > 0:
             return f"🛡 {v_name} تازه دزدی شده؛ تا {fmt_time(safe_left)} دیگه امنه."
+        day = tehran_day()
+        vr = db.execute("SELECT victim_hits FROM rob_daily WHERE user_id=? AND day=?", (v_id, day)).fetchone()
+        if vr and vr["victim_hits"] >= ROB_VICTIM_DAILY_MAX:
+            return f"🛡 {v_name} امروز به‌اندازه‌ی کافی دزدی شده؛ فردا بیا."
+        mr = db.execute("SELECT stolen FROM rob_daily WHERE user_id=? AND day=?", (me_id, day)).fetchone()
+        stolen_today = mr["stolen"] if mr else 0
+        daily_cap = ROB_DAILY_CAP_PER_LEVEL["bandit" if bandit else "other"] * level_of(me["xp"])
+        if stolen_today >= daily_cap:
+            return f"💰 امروز به سقف غنیمتت ({daily_cap:,} سکه) رسیدی؛ فردا دوباره بیا!"
         set_time(me_id, "last_rob")
-        if qty(v_id, "lock2") > 0:
-            use_one(v_id, "lock2")
-            fine = min(me["coins"], 120)
-            add_coins(me_id, -fine)
-            add_coins(v_id, fine)
-            return f"🔐 {v_name} قفل آهنین داشت! دزدی شکست خورد و {fine} سکه جریمه شدی و به او رسید."
-        if qty(v_id, "lock") > 0:
-            use_one(v_id, "lock")
-            fine = min(me["coins"], 30)
-            add_coins(me_id, -fine)
-            return f"🔒 {v_name} قفل داشت! دزدی شکست خورد و {fine} سکه جریمه شدی."
-        lvl_me, lvl_v = level_of(me["xp"]), level_of(v["xp"])
-        chance = (0.35 + best_power(me_id, "weapon") / 100 - best_power(v_id, "armor") / 200
-                  + max(-0.1, min(0.1, (lvl_me - lvl_v) * 0.01)))
-        if me["job"] == "راهزن":
-            chance += 0.10
-        if me["cls"] == "ninja":
-            chance += 0.05
-        chance += race_mod(me_id, "rob")
-        if v["job"] == "نگهبان":
-            chance -= 0.10
-        chance = max(0.10, min(0.70, chance))
+        lvl_me = level_of(me["xp"])
+        notes = []
+        for lock_key, iron, label in (("lock2", True, "🔐 قفل آهنین"), ("lock", False, "🔒 قفل")):
+            if qty(v_id, lock_key) > 0:
+                use_one(v_id, lock_key)        # قفل با هر تلاش می‌شکنه
+                if random.random() >= rob_lockpick_chance(me, iron):
+                    fine = min(me["coins"], ROB_LOCK_FINE[lock_key])
+                    add_coins(me_id, -fine)
+                    if iron:
+                        add_coins(v_id, fine)
+                    return f"{label} {v_name} قفل داشت و نتونستی بازش کنی! {fine} سکه جریمه شدی."
+                notes.append(f"{label} رو باز کردی!")
+                break                          # فقط یک قفل در هر دزدی درگیر می‌شه
+        chance = rob_chance(me, v)
+        tag = (("\n" + " ".join(notes)) if notes else "") + f"\n🎲 شانس موفقیت: {int(chance * 100)}٪"
         if random.random() < chance:
-            amount = max(1, min(int(v["coins"] * random.uniform(0.08, 0.15)), 300 * lvl_me))
+            loot_cap = (400 if bandit else 300) * lvl_me
+            amount = max(1, min(int(v["coins"] * random.uniform(0.10, 0.18) * (ROB_BANDIT_LOOT if bandit else 1)), loot_cap))
+            jackpot = bandit and random.random() < ROB_BANDIT_JACKPOT
+            if jackpot:
+                amount = max(1, min(amount * 2, v["coins"]))
+            amount = max(1, min(amount, daily_cap - stolen_today))
             add_coins(v_id, -amount)
             add_coins(me_id, amount)
             db.execute("UPDATE users SET last_robbed=? WHERE id=?", (time.time(), v_id))
-            xp, note = grant_xp(me_id, 15)
-            return f"🥷 موفق شدی! {amount} سکه از {v_name} دزدیدی.\n✨ +{xp} XP" + note
-        if me["cls"] == "ninja" and random.random() < 0.25:
+            db.execute("INSERT INTO rob_daily(user_id, day, victim_hits, stolen) VALUES(?,?,0,?) "
+                       "ON CONFLICT(user_id, day) DO UPDATE SET stolen=stolen+excluded.stolen", (me_id, day, amount))
+            db.execute("INSERT INTO rob_daily(user_id, day, victim_hits, stolen) VALUES(?,?,1,0) "
+                       "ON CONFLICT(user_id, day) DO UPDATE SET victim_hits=victim_hits+1", (v_id, day))
+            wanted = add_bounty(me_id, amount)
+            wanted_note = (f"\n🚨 سرت {wanted:,} سکه جایزه داره؛ نگهبان‌ها دنبالتن!" if wanted >= ROB_ARREST_MIN else "")
+            xp, note = grant_xp(me_id, 20 if bandit else 15)
+            head = "🏴‍☠️ غنیمت دوبرابر! " if jackpot else ""
+            return f"🥷 {head}موفق شدی! {amount} سکه از {v_name} دزدیدی.\n✨ +{xp} XP" + note + wanted_note + tag
+        if random.random() < ROB_ESCAPE[role]:
             xp, note = grant_xp(me_id, 3)
-            return f"💨 نینجا بودی و از دست نگهبان‌ها فرار کردی؛ جریمه نشدی.\n✨ +{xp} XP" + note
-        fine = min(me["coins"], max(30, int(me["coins"] * 0.10)))
+            who = "راهزن" if bandit else ("نینجا" if role == "ninja" else "زرنگ")
+            return f"💨 {who} بودی و از دست نگهبان‌ها فرار کردی؛ جریمه نشدی.\n✨ +{xp} XP" + note + tag
+        fine_cap = ROB_FINE_PER_LEVEL["bandit" if bandit else "other"] * lvl_me
+        fine = min(me["coins"], fine_cap, max(30, int(me["coins"] * ROB_FINE_PCT["bandit" if bandit else "other"])))
         add_coins(me_id, -fine)
         add_coins(v_id, fine)
         xp, note = grant_xp(me_id, 3)
-        return f"🚨 گرفتنت! {fine} سکه جریمه دادی و به {v_name} رسید.\n✨ +{xp} XP" + note
+        return f"🚨 گرفتنت! {fine} سکه جریمه دادی و به {v_name} رسید.\n✨ +{xp} XP" + note + tag
 
 
 @command("دزدی", "rob", level=8)
@@ -10006,14 +10522,14 @@ async def cmd_help(update, ctx, args):
     uid = update.effective_user.id
     await update.message.reply_text(
         f"⚔️ <b>الدوریا — میان‌بر دستورها</b>\n{_GL}\n"
-        "🔥 <b>شروع قدرتمند</b>\nسرآغاز • کار • پوینت • جایزه\n\n"
+        "🔥 <b>شروع قدرتمند</b>\nشروع سریع • سرآغاز • کار • پوینت • جایزه\n\n"
         "🗺 <b>ماجراجویی</b>\nماجراجویی • اکتشاف • سرداب • جاده • پرتگاه\n\n"
-        "⚔️ <b>نبرد و رقابت</b>\nآرنا • دوئل • غول • حمله • حمله پرتگاه • جنگ انجمن\n\n"
+        "⚔️ <b>نبرد و رقابت</b>\nآرنا • دوئل • غول • حمله • حمله پرتگاه • جنگ انجمن • دزدی • دستگیری • تحت تعقیب\n\n"
         "🏰 <b>پادشاهی</b>\nشهر • کمک شهر • کمک پروژه • ارتقای ساختمان • شهرهای برتر\n\n"
         "🛒 <b>رشد و ثروت</b>\nفروشگاه • کوله • آهنگری • بانک • بازار • ویترین\n\n"
         "🐾 <b>همراه و شانس</b>\nهمراه • تخم‌ها • چرخ • فال\n\n"
         "👤 <b>هویت</b>\nوضعیت قهرمان • نژاد • مهارت • کد قهرمان • تولد دوباره\n\n"
-        "💍 <b>اجتماعی</b>\nانجمن • دوست • ازدواج • دعوت دوست\n\n"
+        "💍 <b>اجتماعی</b>\nانجمن • دوست • ازدواج • دعوت دوست • چالش گروه • گروه‌های هفته\n\n"
         "🎪 <b>تقویم و تنظیمات</b>\nرویداد • فصل • یادآوری\n"
         f"{_GL}\n💡 <i>بازی فقط توی گروه فعاله. برای توضیح کامل هر بخش، دکمه‌ی زیر رو بزن.</i>",
         parse_mode="HTML", reply_markup=Markup([[Btn("📖 راهنمای کامل الدوریا", f"gd:{uid}:menu")]]))
@@ -11261,7 +11777,8 @@ async def cmd_artifact_history(update, ctx, args):
 
 # ============================== اجرا ==============================
 CALLBACKS = {
-    "shop": cb_shop, "buy": cb_buy, "equip": cb_inventory, "sell": cb_inventory,
+    "shop": cb_shop, "buy": cb_buy, "bm": cb_black_market, "bm_buy": cb_black_market,
+    "equip": cb_inventory, "sell": cb_inventory,
     "inv": cb_inventory, "city_up": cb_city_up, "ct": cb_city, "duel": cb_duel, "dg": cb_dungeon,
     "friend_accept": cb_friend, "friend_reject": cb_friend,
     "marry_yes": cb_marry, "marry_no": cb_marry,
@@ -11280,6 +11797,1272 @@ CALLBACKS = {
 }
 
 
+
+# ============================== v15: Living World / Chronicle ==============================
+# این افزونه فقط جدول‌های تازه می‌سازد و داده‌های نسخه‌های قبل را تغییر یا حذف نمی‌کند.
+# رویداد جهانی به‌صورت یک state machine کوچک و قابل بازیابی در SQLite نگهداری می‌شود.
+
+WORLD_V15_GOAL = 250_000
+WORLD_V15_DAILY_COIN_CAP = 10_000
+WORLD_V15_MIN_DONATION = 100
+WORLD_V15_COINS_PER_ESSENCE = 100
+WORLD_V15_NEXT_EVENT_DELAY = 6 * 3600
+WORLD_V15_PHASES = (
+    (0.00, "نشانه‌های بیداری", "نشانه‌های عجیبی در مرزهای Eldoria دیده شده‌اند."),
+    (0.25, "شکاف در مُهر", "مُهر باستانی ترک برداشته و خطر به سرزمین نزدیک‌تر شده است."),
+    (0.50, "هجوم سایه‌ها", "نیروهای ناشناخته از شکاف عبور کرده‌اند؛ جهان وارد مرحله‌ی بحران شده است."),
+    (0.75, "آخرین مقاومت", "سرنوشت این فصل به تلاش قهرمانان باقی‌مانده بستگی دارد."),
+)
+WORLD_V15_EVENTS = (
+    ("کسوف خاکستر", "The Ashen Eclipse", "کسوفی غیرطبیعی بر فراز پادشاهی‌ها پدیدار شده است."),
+    ("مُهر شکسته", "The Broken Seal", "مُهر زندانِ موجودی باستانی در حال فروپاشی است."),
+    ("تاجِ بی‌صاحب", "The Crownless Throne", "تخت سلطنت خالی مانده و نیروهای رقیب در حرکت‌اند."),
+)
+
+db.executescript("""
+CREATE TABLE IF NOT EXISTS world_v15_state(
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    event_no INTEGER NOT NULL DEFAULT 1,
+    title TEXT NOT NULL,
+    subtitle TEXT NOT NULL DEFAULT '',
+    phase INTEGER NOT NULL DEFAULT 0,
+    progress INTEGER NOT NULL DEFAULT 0,
+    goal INTEGER NOT NULL DEFAULT 250000,
+    started REAL NOT NULL DEFAULT 0,
+    next_start REAL NOT NULL DEFAULT 0,
+    completed INTEGER NOT NULL DEFAULT 0,
+    updated REAL NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS world_v15_contrib(
+    event_no INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    essence INTEGER NOT NULL DEFAULT 0,
+    coins INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(event_no,user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_world_v15_contrib_rank ON world_v15_contrib(event_no,essence DESC);
+CREATE TABLE IF NOT EXISTS world_v15_donations(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_no INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    coins INTEGER NOT NULL,
+    essence INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_world_v15_donations_day ON world_v15_donations(user_id,day);
+CREATE TABLE IF NOT EXISTS world_v15_legacy(
+    user_id INTEGER PRIMARY KEY,
+    points INTEGER NOT NULL DEFAULT 0,
+    events_completed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS world_v15_chronicle(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_no INTEGER NOT NULL,
+    ts REAL NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+""")
+
+
+def _world_v15_state():
+    row = db.execute("SELECT * FROM world_v15_state WHERE id=1").fetchone()
+    if row:
+        return row
+    now = time.time()
+    title, subtitle, desc = WORLD_V15_EVENTS[0]
+    with tx():
+        db.execute("INSERT OR IGNORE INTO world_v15_state(id,event_no,title,subtitle,phase,progress,goal,started,next_start,completed,updated) " 
+                   "VALUES(1,1,?,?,0,0,?,?,0,0,?)", (title, subtitle, WORLD_V15_GOAL, now, now))
+        db.execute("INSERT INTO world_v15_chronicle(event_no,ts,title,body) VALUES(1,?,?,?)",
+                   (now, "آغاز فصل نخست", desc))
+    return db.execute("SELECT * FROM world_v15_state WHERE id=1").fetchone()
+
+
+def _world_v15_log(event_no, title, body, ts=None):
+    db.execute("INSERT INTO world_v15_chronicle(event_no,ts,title,body) VALUES(?,?,?,?)",
+               (int(event_no), time.time() if ts is None else float(ts), str(title)[:120], str(body)[:1000]))
+
+
+def _world_v15_start_next(now=None):
+    now = time.time() if now is None else float(now)
+    old = _world_v15_state()
+    if not old["completed"] or not old["next_start"] or now < old["next_start"]:
+        return False
+    no = int(old["event_no"]) + 1
+    title, subtitle, desc = WORLD_V15_EVENTS[(no - 1) % len(WORLD_V15_EVENTS)]
+    with tx():
+        db.execute("UPDATE world_v15_state SET event_no=?,title=?,subtitle=?,phase=0,progress=0,goal=?,started=?,next_start=0,completed=0,updated=? WHERE id=1",
+                   (no, title, subtitle, WORLD_V15_GOAL, now, now))
+        _world_v15_log(no, "فصل تازه آغاز شد", desc, now)
+    return True
+
+
+def _world_v15_pulse(now=None):
+    now = time.time() if now is None else float(now)
+    _world_v15_state()
+    if _world_v15_start_next(now):
+        return "new"
+    state = db.execute("SELECT * FROM world_v15_state WHERE id=1").fetchone()
+    if state["completed"]:
+        return None
+    progress = max(0, int(state["progress"]))
+    ratio = min(1.0, progress / max(1, int(state["goal"])))
+    phase = min(3, int(ratio * 4))
+    if phase > int(state["phase"]):
+        title, desc = WORLD_V15_PHASES[phase]
+        with tx():
+            db.execute("UPDATE world_v15_state SET phase=?,updated=? WHERE id=1", (phase, now))
+            _world_v15_log(state["event_no"], title, desc, now)
+        return "phase"
+    return None
+
+
+async def world_v15_pulse_job(context):
+    try:
+        _world_v15_pulse()
+    except Exception:
+        logging.exception("world_v15_pulse_job failed")
+
+
+@command("نبض جهان", "world", args=True)
+async def cmd_world_v15(update, ctx, args):
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user or user.is_bot:
+        return
+    if update.effective_chat.type not in ("group", "supergroup"):
+        return await msg.reply_text("🌍 نبض جهان را داخل گروه بازی اجرا کن.")
+    u = user_by_id(user.id)
+    if not has_char(u):
+        return await msg.reply_text("اول شخصیتت را بساز: «شروع».")
+    _world_v15_pulse()
+    state = _world_v15_state()
+    if args and args[0].lower() in ("help", "راهنما"):
+        return await msg.reply_text("🌍 نبض جهان\n━━━━━━━━━━━━━━\n«نبض جهان» وضعیت فصل را نشان می‌دهد.\n«نبض جهان کمک 5000» برای کمک سکه‌ای (هر ۱۰۰ سکه = ۱ جوهر).\n«کاوش جهان دیده‌بانی/نبرد/آیین» برای فعالیت و مشارکت رایگان.\n«پاداش جهان» پاداش نقاط عطف را می‌گیرد؛ «نبض جهان رتبه» رتبه‌ی مشارکت را نشان می‌دهد.\nسقف کمک سکه‌ای: ۱۰٬۰۰۰ سکه در روز؛ کاوش هم سقف روزانه‌ی جداگانه دارد.")
+    if args and args[0].lower() in ("rank", "رتبه", "top", "برترین"):
+        rows = db.execute("SELECT c.user_id,c.essence,u.name FROM world_v15_contrib c LEFT JOIN users u ON u.id=c.user_id WHERE c.event_no=? ORDER BY c.essence DESC LIMIT 10",
+                          (state["event_no"],)).fetchall()
+        if not rows:
+            return await msg.reply_text("هنوز کسی در این فصل مشارکت نکرده.")
+        lines = ["🏆 رتبه‌ی مشارکت جهان", "━━━━━━━━━━━━━━"]
+        for i, r in enumerate(rows, 1):
+            lines.append(f"{i}. {r['name'] or 'قهرمان ناشناس'} — {int(r['essence']):,} جوهر")
+        return await msg.reply_text("\n".join(lines))
+    if args and args[0].lower() in ("help", "راهنما"):
+        return await msg.reply_text("دستور: نبض جهان کمک 5000")
+    if args and args[0].lower() in ("کمک", "donate", "contribute"):
+        if len(args) < 2:
+            return await msg.reply_text("مقدار کمک را بنویس؛ نمونه: نبض جهان کمک 5000")
+        amount = parse_int(args[1])
+        if amount is None or amount < WORLD_V15_MIN_DONATION or amount % WORLD_V15_COINS_PER_ESSENCE:
+            return await msg.reply_text("کمک باید حداقل ۱۰۰ سکه و مضربی از ۱۰۰ باشد.")
+        day = tehran_day()
+        donation_error = None
+        essence = amount // WORLD_V15_COINS_PER_ESSENCE
+        with tx():
+            state = db.execute("SELECT * FROM world_v15_state WHERE id=1").fetchone()
+            if not state or state["completed"]:
+                donation_error = "این فصل بسته شده؛ فصل بعدی به‌زودی آغاز می‌شود."
+            else:
+                used = db.execute("SELECT COALESCE(SUM(coins),0) n FROM world_v15_donations WHERE user_id=? AND day=?",
+                                 (user.id, day)).fetchone()["n"]
+                if int(used) + amount > WORLD_V15_DAILY_COIN_CAP:
+                    remain = max(0, WORLD_V15_DAILY_COIN_CAP - int(used))
+                    donation_error = f"سقف کمک روزانه‌ات پر شده. باقی‌مانده: {remain:,} سکه."
+                elif not spend(user.id, amount):
+                    donation_error = "سکه‌ی کافی نداری."
+                else:
+                    now = time.time()
+                    db.execute("INSERT INTO world_v15_donations(event_no,user_id,coins,essence,day,ts) VALUES(?,?,?,?,?,?)",
+                               (state["event_no"], user.id, amount, essence, day, now))
+                    db.execute("INSERT INTO world_v15_contrib(event_no,user_id,essence,coins) VALUES(?,?,?,?) "
+                               "ON CONFLICT(event_no,user_id) DO UPDATE SET essence=essence+excluded.essence,coins=coins+excluded.coins",
+                               (state["event_no"], user.id, essence, amount))
+                    db.execute("UPDATE world_v15_state SET progress=MIN(goal,progress+?),updated=? WHERE id=1",
+                               (essence, now))
+                    after = db.execute("SELECT * FROM world_v15_state WHERE id=1").fetchone()
+                    if int(after["progress"]) >= int(after["goal"]):
+                        db.execute("UPDATE world_v15_state SET completed=1,next_start=?,phase=3,updated=? WHERE id=1",
+                                   (now + WORLD_V15_NEXT_EVENT_DELAY, now))
+                        db.execute("INSERT INTO world_v15_legacy(user_id,points,events_completed) "
+                                   "SELECT user_id,MAX(1,essence/1000),1 FROM world_v15_contrib WHERE event_no=? "
+                                   "ON CONFLICT(user_id) DO UPDATE SET points=points+excluded.points,events_completed=events_completed+1",
+                                   (state["event_no"],))
+                        _world_v15_log(state["event_no"], "فصل به پایان رسید", "قهرمانان با هم به هدف جهان رسیدند. میراث مشارکت‌کنندگان ثبت شد.", now)
+        if donation_error:
+            return await msg.reply_text(donation_error)
+        _world_v15_pulse()
+        latest = _world_v15_state()
+        return await msg.reply_text(f"✨ {amount:,} سکه به جهان بخشیدی و {essence:,} جوهر فراهم کردی.\n"
+                                   f"پیشرفت: {latest['progress']:,}/{latest['goal']:,} جوهر")
+    top = db.execute("SELECT COALESCE(SUM(essence),0) n FROM world_v15_contrib WHERE event_no=? AND user_id=?",
+                     (state["event_no"], user.id)).fetchone()["n"]
+    legacy = db.execute("SELECT points,events_completed FROM world_v15_legacy WHERE user_id=?", (user.id,)).fetchone()
+    legacy_points = int(legacy["points"]) if legacy else 0
+    ratio = min(100, int(state["progress"] * 100 / max(1, state["goal"])))
+    phase_name = WORLD_V15_PHASES[min(3, int(state["phase"]))][1]
+    status = "پایان‌یافته" if state["completed"] else "در جریان"
+    bar = "▰" * (ratio // 10) + "▱" * (10 - ratio // 10)
+    return await msg.reply_text(
+        f"🌍 نبض جهان — فصل {state['event_no']}\n━━━━━━━━━━━━━━\n"
+        f"📜 {state['title']}\n{state['subtitle']}\n\n"
+        f"⚔️ وضعیت: {status}\n🌑 مرحله: {phase_name}\n"
+        f"{bar} {ratio}%\n✨ جوهر جهان: {state['progress']:,}/{state['goal']:,}\n\n"
+        f"🧭 مشارکت تو: {int(top):,} جوهر\n🏅 میراث جهانی: {legacy_points:,} امتیاز\n\n"
+        "برای کمک: «نبض جهان کمک 5000»\nبرای رتبه: «نبض جهان رتبه»")
+
+
+@command("تاریخ جهان", "chronicle", args=True)
+async def cmd_world_v15_chronicle(update, ctx, args):
+    msg = update.effective_message
+    if not msg:
+        return
+    _world_v15_pulse()
+    rows = db.execute("SELECT event_no,ts,title,body FROM world_v15_chronicle ORDER BY id DESC LIMIT 8").fetchall()
+    if not rows:
+        return await msg.reply_text("📜 تاریخ Eldoria هنوز خالی است.")
+    lines = ["📜 تاریخ زنده‌ی Eldoria", "━━━━━━━━━━━━━━"]
+    for r in rows:
+        stamp = time.strftime("%Y-%m-%d", time.gmtime(float(r["ts"])))
+        lines.append(f"\n🌒 فصل {r['event_no']} · {stamp}\n<b>{r['title']}</b>\n{r['body']}")
+    return await msg.reply_text("\n".join(lines), parse_mode="HTML")
+
+
+# افزونه‌ی جهان زنده را به JobQueue موجود اضافه می‌کنیم؛ بکاپ‌ها و jobهای قبلی حفظ می‌شوند.
+_post_init_v14 = _post_init
+async def _post_init(app):
+    await _post_init_v14(app)
+    if app.job_queue is not None:
+        app.job_queue.run_repeating(world_v15_pulse_job, interval=300, first=45, name="living_world_v15")
+
+
+# ============================== v16: Living World Expedition & Milestones ==============================
+# این لایه‌ی افزوده، رویداد جهانی را از «کمک سکه‌ای» به فعالیت قابل بازی تبدیل می‌کند.
+# فقط جدول‌های جدید می‌سازد؛ هیچ جدول/ستون قدیمی را حذف یا بازنویسی نمی‌کند.
+
+WORLD_V16_EXPEDITION_COOLDOWN = 30 * 60
+WORLD_V16_DAILY_ESSENCE_CAP = 1_200
+WORLD_V16_DAILY_COIN_CAP = 3_000
+WORLD_V16_MIN_CONTRIBUTION_FOR_CLAIM = 100
+WORLD_V16_MILESTONES = (
+    (25, 1_000),
+    (50, 2_000),
+    (75, 3_000),
+    (100, 5_000),
+)
+
+# Executescript is intentionally idempotent and only creates additive tables/indexes.
+db.executescript("""
+CREATE TABLE IF NOT EXISTS world_v16_expeditions(
+    user_id INTEGER PRIMARY KEY,
+    last_run REAL NOT NULL DEFAULT 0,
+    day TEXT NOT NULL DEFAULT '',
+    daily_essence INTEGER NOT NULL DEFAULT 0,
+    daily_coins INTEGER NOT NULL DEFAULT 0,
+    total_runs INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS world_v16_milestone_claims(
+    event_no INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    milestone INTEGER NOT NULL,
+    reward INTEGER NOT NULL,
+    claimed_at REAL NOT NULL,
+    PRIMARY KEY(event_no,user_id,milestone)
+);
+CREATE TABLE IF NOT EXISTS world_v16_expedition_log(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_no INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    route TEXT NOT NULL,
+    essence INTEGER NOT NULL,
+    coins INTEGER NOT NULL,
+    outcome TEXT NOT NULL,
+    ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_world_v16_expedition_log_event ON world_v16_expedition_log(event_no,id DESC);
+""")
+
+_WORLD_V16_ROUTES = {
+    "دیده‌بانی": ("scout", "🦅 دیده‌بانی", 1.00, 0.90, 1.15),
+    "نبرد": ("battle", "⚔️ نبرد", 1.20, 1.00, 0.85),
+    "آیین": ("ritual", "🔮 آیین", 1.10, 1.15, 0.90),
+    "scout": ("scout", "🦅 دیده‌بانی", 1.00, 0.90, 1.15),
+    "battle": ("battle", "⚔️ نبرد", 1.20, 1.00, 0.85),
+    "ritual": ("ritual", "🔮 آیین", 1.10, 1.15, 0.90),
+}
+
+
+def _world_v16_add_contribution(event_no, user_id, essence, coins, now):
+    """Call only inside tx(); clamp global progress and keep per-player totals consistent."""
+    essence = max(0, int(essence))
+    coins = max(0, int(coins))
+    if essence <= 0:
+        return
+    db.execute(
+        "INSERT INTO world_v15_contrib(event_no,user_id,essence,coins) VALUES(?,?,?,?) "
+        "ON CONFLICT(event_no,user_id) DO UPDATE SET essence=essence+excluded.essence,coins=coins+excluded.coins",
+        (int(event_no), int(user_id), essence, coins),
+    )
+    db.execute("UPDATE world_v15_state SET progress=MIN(goal,progress+?),updated=? WHERE id=1",
+               (essence, now))
+
+
+@command("کاوش جهان", "worldexplore", args=True)
+async def cmd_world_v16_explore(update, ctx, args):
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user or user.is_bot:
+        return
+    if update.effective_chat.type not in ("group", "supergroup"):
+        return await msg.reply_text("🧭 کاوش جهان را داخل گروه بازی انجام بده.")
+    u = user_by_id(user.id)
+    if not has_char(u):
+        return await msg.reply_text("اول شخصیتت را بساز: «شروع».")
+    if not args or args[0].lower() in ("راهنما", "help"):
+        return await msg.reply_text(
+            "🧭 کاوش جهان\n━━━━━━━━━━━━━━\n"
+            "«کاوش جهان دیده‌بانی» — شانس جوهر و سکه‌ی بیشتر\n"
+            "«کاوش جهان نبرد» — جوهر بیشتر، پاداش سکه متعادل\n"
+            "«کاوش جهان آیین» — پاداش جوهر پایدارتر\n\n"
+            "هر کاوش ۳۰ دقیقه زمان بازی می‌خواهد. سقف روزانه: ۱۲۰۰ جوهر و ۳۰۰۰ سکه.")
+    route_arg = " ".join(args[:2]).lower()
+    route = _WORLD_V16_ROUTES.get(args[0].lower()) or _WORLD_V16_ROUTES.get(route_arg)
+    if not route:
+        return await msg.reply_text("مسیر نامعتبره. یکی رو انتخاب کن: دیده‌بانی، نبرد یا آیین.")
+    route_key, route_name, essence_mult, coin_mult, risk_mult = route
+    _world_v15_pulse()
+    state = _world_v15_state()
+    if state["completed"]:
+        return await msg.reply_text("🌒 فصل فعلی به پایان رسیده؛ فصل تازه به‌زودی آغاز می‌شود.")
+
+    now = time.time()
+    day = tehran_day(now)
+    # Randomness is sampled before the synchronous transaction; no await occurs inside tx().
+    roll = random.random()
+    base = random.randint(65, 115) + min(35, level_of(int(u["xp"])) * 2)
+    success = roll < min(0.96, 0.72 * risk_mult + 0.20)
+    essence = max(20, int(base * essence_mult * (1.0 if success else 0.45)))
+    coins = max(40, int(random.randint(120, 320) * coin_mult * (1.0 if success else 0.55)))
+    outcome = "success" if success else "partial"
+    error = None
+    with tx():
+        current = db.execute("SELECT * FROM world_v15_state WHERE id=1").fetchone()
+        if not current or current["completed"]:
+            error = "فصل فعلی بسته شده؛ بعد از شروع فصل تازه دوباره کاوش کن."
+        else:
+            row = db.execute("SELECT * FROM world_v16_expeditions WHERE user_id=?", (user.id,)).fetchone()
+            if row and now - float(row["last_run"]) < WORLD_V16_EXPEDITION_COOLDOWN:
+                left = int(WORLD_V16_EXPEDITION_COOLDOWN - (now - float(row["last_run"])))
+                error = f"هنوز خسته‌ای؛ {max(1,left//60)} دقیقه‌ی دیگه دوباره کاوش کن."
+            else:
+                daily_essence = int(row["daily_essence"]) if row and row["day"] == day else 0
+                daily_coins = int(row["daily_coins"]) if row and row["day"] == day else 0
+                essence = min(essence, max(0, WORLD_V16_DAILY_ESSENCE_CAP - daily_essence))
+                coins = min(coins, max(0, WORLD_V16_DAILY_COIN_CAP - daily_coins))
+                if essence <= 0 and coins <= 0:
+                    error = "سقف پاداش روزانه‌ی کاوش رو پر کردی؛ فردا دوباره برگرد."
+                else:
+                    db.execute(
+                        "INSERT INTO world_v16_expeditions(user_id,last_run,day,daily_essence,daily_coins,total_runs) "
+                        "VALUES(?,?,?,?,?,1) ON CONFLICT(user_id) DO UPDATE SET last_run=excluded.last_run,day=excluded.day,"
+                        "daily_essence=CASE WHEN world_v16_expeditions.day=excluded.day THEN world_v16_expeditions.daily_essence+excluded.daily_essence ELSE excluded.daily_essence END,"
+                        "daily_coins=CASE WHEN world_v16_expeditions.day=excluded.day THEN world_v16_expeditions.daily_coins+excluded.daily_coins ELSE excluded.daily_coins END,"
+                        "total_runs=world_v16_expeditions.total_runs+1",
+                        (user.id, now, day, essence, coins),
+                    )
+                    add_coins(user.id, coins)
+                    _world_v16_add_contribution(current["event_no"], user.id, essence, 0, now)
+                    db.execute("INSERT INTO world_v16_expedition_log(event_no,user_id,route,essence,coins,outcome,ts) VALUES(?,?,?,?,?,?,?)",
+                               (current["event_no"], user.id, route_key, essence, coins, outcome, now))
+                    # Keep this audit table bounded; the chronicle itself remains permanent.
+                    db.execute("DELETE FROM world_v16_expedition_log WHERE id NOT IN (SELECT id FROM world_v16_expedition_log ORDER BY id DESC LIMIT 5000)")
+    if error:
+        return await msg.reply_text(error)
+    _world_v15_pulse()
+    latest = _world_v15_state()
+    return await msg.reply_text(
+        f"{route_name} — {'موفقیت‌آمیز' if success else 'با دستاورد محدود'}\n"
+        f"✨ جوهر به‌دست‌آمده: {essence:,}\n🪙 پاداش: {coins:,} سکه\n"
+        f"🌍 پیشرفت جهان: {latest['progress']:,}/{latest['goal']:,}\n\n"
+        "برای دریافت پاداش نقاط عطف، «پاداش جهان» رو بزن.")
+
+
+@command("پاداش جهان", "worldreward", args=True)
+async def cmd_world_v16_claim(update, ctx, args):
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user or user.is_bot:
+        return
+    if update.effective_chat.type not in ("group", "supergroup"):
+        return await msg.reply_text("🏆 پاداش جهان را داخل گروه بازی دریافت کن.")
+    u = user_by_id(user.id)
+    if not has_char(u):
+        return await msg.reply_text("اول شخصیتت را بساز: «شروع».")
+    _world_v15_pulse()
+    state = _world_v15_state()
+    own = db.execute("SELECT COALESCE(SUM(essence),0) n FROM world_v15_contrib WHERE event_no=? AND user_id=?",
+                     (state["event_no"], user.id)).fetchone()["n"]
+    if int(own) < WORLD_V16_MIN_CONTRIBUTION_FOR_CLAIM:
+        return await msg.reply_text(f"برای پاداش نقاط عطف، حداقل {WORLD_V16_MIN_CONTRIBUTION_FOR_CLAIM} جوهر مشارکت لازم داری.\nمشارکت فعلی: {int(own):,}")
+    claimed = []
+    total = 0
+    with tx():
+        current = db.execute("SELECT * FROM world_v15_state WHERE id=1").fetchone()
+        ratio = min(100, int(current["progress"] * 100 / max(1, current["goal"])))
+        for milestone, reward in WORLD_V16_MILESTONES:
+            if ratio < milestone:
+                continue
+            cur = db.execute("INSERT OR IGNORE INTO world_v16_milestone_claims(event_no,user_id,milestone,reward,claimed_at) VALUES(?,?,?,?,?)",
+                             (current["event_no"], user.id, milestone, reward, time.time()))
+            if cur.rowcount == 1:
+                add_coins(user.id, reward)
+                claimed.append((milestone, reward))
+                total += reward
+    if not claimed:
+        next_m = next((m for m, _ in WORLD_V16_MILESTONES if ratio < m), None)
+        if next_m:
+            return await msg.reply_text(f"هنوز نقطه‌ی عطف بعدی باز نشده. پیشرفت جهان: {ratio}%؛ هدف بعدی: {next_m}%.")
+        return await msg.reply_text("همه‌ی پاداش‌های قابل دریافت این فصل رو قبلاً گرفتی.")
+    details = "\n".join(f"🏅 {m}% جهان — {r:,} سکه" for m, r in claimed)
+    return await msg.reply_text(f"🎉 پاداش نقاط عطف دریافت شد!\n{details}\n\n🪙 مجموع: {total:,} سکه")
+
+
+
+# v16.1 safety/continuity fixes: archive completed seasons before rollover and
+# let expedition progress complete a season exactly once.
+db.executescript("""
+CREATE TABLE IF NOT EXISTS world_v16_event_archive(
+    event_no INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    goal INTEGER NOT NULL,
+    final_progress INTEGER NOT NULL,
+    completed_at REAL NOT NULL
+);
+""")
+
+_world_v15_start_next_v16_base = _world_v15_start_next
+def _world_v15_start_next(now=None):
+    now = time.time() if now is None else float(now)
+    old = _world_v15_state()
+    if old["completed"] and old["next_start"] and now >= old["next_start"]:
+        with tx():
+            db.execute("INSERT OR IGNORE INTO world_v16_event_archive(event_no,title,goal,final_progress,completed_at) VALUES(?,?,?,?,?)",
+                       (old["event_no"], old["title"], old["goal"], old["progress"], now))
+    return _world_v15_start_next_v16_base(now)
+
+_world_v16_add_contribution_base = _world_v16_add_contribution
+def _world_v16_add_contribution(event_no, user_id, essence, coins, now):
+    _world_v16_add_contribution_base(event_no, user_id, essence, coins, now)
+    row = db.execute("SELECT * FROM world_v15_state WHERE id=1").fetchone()
+    if row and int(row["event_no"]) == int(event_no) and not row["completed"] and int(row["progress"]) >= int(row["goal"]):
+        db.execute("UPDATE world_v15_state SET completed=1,next_start=?,phase=3,updated=? WHERE id=1",
+                   (float(now) + WORLD_V15_NEXT_EVENT_DELAY, float(now)))
+        db.execute("INSERT INTO world_v15_legacy(user_id,points,events_completed) "
+                   "SELECT user_id,MAX(1,essence/1000),1 FROM world_v15_contrib WHERE event_no=? "
+                   "ON CONFLICT(user_id) DO UPDATE SET points=points+excluded.points,events_completed=events_completed+1",
+                   (int(event_no),))
+        _world_v15_log(event_no, "فصل به پایان رسید", "کاوشگران به کمک یکدیگر به هدف جهان رسیدند؛ میراثشان ثبت شد.", now)
+
+# Replace the claim handler with an archive-aware version so rewards don't vanish
+# merely because the next world season has started.
+@command("پاداش جهان", "worldreward", args=True)
+async def cmd_world_v16_claim(update, ctx, args):
+    msg, user = update.effective_message, update.effective_user
+    if not msg or not user or user.is_bot:
+        return
+    if update.effective_chat.type not in ("group", "supergroup"):
+        return await msg.reply_text("🏆 پاداش جهان را داخل گروه بازی دریافت کن.")
+    u = user_by_id(user.id)
+    if not has_char(u):
+        return await msg.reply_text("اول شخصیتت را بساز: «شروع».")
+    _world_v15_pulse()
+    current = _world_v15_state()
+    events = [(int(current["event_no"]), int(current["goal"]), int(current["progress"]))]
+    events.extend((int(r["event_no"]), int(r["goal"]), int(r["final_progress"]))
+                  for r in db.execute("SELECT event_no,goal,final_progress FROM world_v16_event_archive ORDER BY event_no DESC"))
+    claimed = []
+    total = 0
+    with tx():
+        for event_no, goal, progress in events:
+            own = db.execute("SELECT COALESCE(SUM(essence),0) n FROM world_v15_contrib WHERE event_no=? AND user_id=?",
+                             (event_no, user.id)).fetchone()["n"]
+            if int(own) < WORLD_V16_MIN_CONTRIBUTION_FOR_CLAIM:
+                continue
+            ratio = min(100, int(progress * 100 / max(1, goal)))
+            for milestone, reward in WORLD_V16_MILESTONES:
+                if ratio < milestone:
+                    continue
+                cur = db.execute("INSERT OR IGNORE INTO world_v16_milestone_claims(event_no,user_id,milestone,reward,claimed_at) VALUES(?,?,?,?,?)",
+                                 (event_no, user.id, milestone, reward, time.time()))
+                if cur.rowcount == 1:
+                    add_coins(user.id, reward)
+                    claimed.append((event_no, milestone, reward))
+                    total += reward
+    if not claimed:
+        own = db.execute("SELECT COALESCE(SUM(essence),0) n FROM world_v15_contrib WHERE event_no=? AND user_id=?",
+                         (current["event_no"], user.id)).fetchone()["n"]
+        if int(own) < WORLD_V16_MIN_CONTRIBUTION_FOR_CLAIM:
+            return await msg.reply_text(f"برای پاداش نقاط عطف، حداقل {WORLD_V16_MIN_CONTRIBUTION_FOR_CLAIM} جوهر مشارکت لازم داری.\nمشارکت فعلی فصل: {int(own):,}")
+        return await msg.reply_text("فعلاً پاداش جدیدی برای دریافت نداری؛ با پیشرفت جهان، نقاط عطف باز می‌شن.")
+    details = "\n".join(f"🌍 فصل {e} · {m}% — {r:,} سکه" for e, m, r in claimed)
+    return await msg.reply_text(f"🎉 پاداش نقاط عطف دریافت شد!\n{details}\n\n🪙 مجموع: {total:,} سکه")
+
+
+
+# Expose the new systems in Telegram's bot-command menu and public description.
+PROFILE_COMMANDS.extend([
+    ("world", "نبض جهان و فصل زنده 🌍"),
+    ("worldexplore", "کاوش و مشارکت در جهان 🧭"),
+    ("worldreward", "دریافت پاداش نقاط عطف 🏆"),
+    ("chronicle", "تاریخ زنده‌ی Eldoria 📜"),
+])
+_profile_description_v16_base = profile_description
+def profile_description():
+    return _profile_description_v16_base() + "\n\n🌍 جهان زنده: فصل‌های مشترک، کاوش، نقاط عطف و تاریخ دائمی Eldoria."
+
+# ============================================================================
+# v18: بازطراحی یادگارها (Relic Overhaul)
+#   • همه‌ی ۴۵ یادگار قابل‌خرید/ساخت شدن (لول‌ها زیر سقف لول ۳۰) و قدرت‌ها از سقف تعادل بازی بیرون نزنن.
+#   • قدرت و پرک‌ها طوری تنظیم شدن که خرید ارزشش رو داشته باشه (از بهترین آیتم رایگان به‌وضوح بهتر).
+#   • ست کامل (سلاح + زره + طلسم) بونوس اضافه می‌ده.
+#   • یادگارها فقط پولی‌ان (بازار سیاه)؛ هیچ مسیر رایگانی براشون وجود نداره.
+#   • یادگارها همراه صاحبشون‌ان: قابل فروش و قابل معامله نیستن (تورم/پول‌شویی نشه).
+#   همه‌ی اعداد این بخش از جدول‌های پایین تنظیم می‌شن؛ لازم نیست جای دیگه‌ای دست بزنی.
+# ============================================================================
+RELIC_BALANCE = {          # برای هر اسلات: [(قدرت, لول)] پله‌ی ۱ تا ۳  (فقط با خرید از بازار سیاه)
+    "weapon": [(38, 24), (44, 27), (50, 30)],     # بهترین رایگان: ۳۰
+    "armor":  [(54, 24), (62, 27), (70, 30)],     # بهترین رایگان: ۴۴
+    "charm":  [(52, 24), (58, 27), (64, 30)],     # بهترین رایگان: ۴۲
+}
+RELIC_PERK_TABLE = {       # پرک‌ها فقط روی PvE اثر دارن (غول‌ها، ماجراجویی، پاداش‌ها)
+    "weapon": {"boss": [10, 16, 24]},                 # ٪ آسیب بیشتر به غول گروه/جهانی
+    "armor":  {"guard": [4, 7, 11]},                  # ٪ کاهش آسیب در ماجراجویی
+    "charm":  {"coins": [6, 10, 15], "xp": [5, 8, 12]},   # ٪ سکه‌ی بیشتر و ٪ XP بیشتر
+}
+RELIC_SET_BONUS = {"boss": 15, "guard": 8, "coins": 8, "xp": 8}   # ست کامل ۳ تکه
+_RELIC_SLOT_ORDER = ("weapon", "armor", "charm")
+_RELIC_SLOT_EMOJI = {"weapon": "⚔️", "armor": "🛡", "charm": "🔮"}
+_RELIC_PERK_TEXT = {"boss": "💥 +{v}٪ آسیب به غول‌ها", "guard": "🛡 +{v}٪ کاهش آسیب ماجراجویی",
+                    "coins": "💰 +{v}٪ سکه", "xp": "📘 +{v}٪ XP"}
+_RELIC_POWER_TEXT = {"weapon": "{p}٪ شانس پیروزی بیشتر", "armor": "{p}٪ کاهش خسارت", "charm": "{p}٪ جایزه بیشتر"}
+
+# قیمت Stars/کارت‌به‌کارت قبل از تغییر قدرت‌ها فریز می‌شه تا قیمت‌ها عوض نشن.
+_RELIC_STARS_FROZEN = {_k: black_market_stars_price(_k) for _k in ELDORIA_ITEM_LORE}
+RELIC_INFO = {}            # کلید -> {cls, slot, tier, perks, stars}
+
+
+def _relic_perk_line(perks):
+    return " • ".join(_RELIC_PERK_TEXT[k].format(v=v) for k, v in perks.items())
+
+
+for _rl_cls, _rl_slots in ELDORIA_CLASS_RELICS.items():
+    for _rl_slot, _rl_items in _rl_slots.items():
+        for _rl_tier, (_rl_suffix, _rl_name, _rl_lvl0, _rl_pw0, _rl_price, _rl_rar, _rl_lore) in enumerate(sorted(_rl_items, key=lambda x: x[2])):
+            _rl_key = f"eld_{_rl_cls[:3]}_{_rl_slot[:1]}_{_rl_suffix}"
+            _rl_power, _rl_lvl = RELIC_BALANCE[_rl_slot][_rl_tier]
+            _rl_perks = {k: v[_rl_tier] for k, v in RELIC_PERK_TABLE[_rl_slot].items()}
+            _rl_desc = (_RELIC_POWER_TEXT[_rl_slot].format(p=_rl_power) + " • " + _relic_perk_line(_rl_perks) + " — " + _rl_lore)
+            ITEMS[_rl_key] = (_rl_name, _rl_slot, _rl_price, _rl_lvl, _rl_power, _rl_desc)
+            RELIC_INFO[_rl_key] = {"cls": _rl_cls, "slot": _rl_slot, "tier": _rl_tier + 1, "perks": _rl_perks,
+                                "stars": _RELIC_STARS_FROZEN[_rl_key]}
+
+
+def black_market_stars_price(key):
+    """قیمت Stars هر یادگار (فریزشده؛ از قدرت جدید تأثیر نمی‌گیره)."""
+    return RELIC_INFO.get(key, {}).get("stars", 0)
+
+
+_relic_perk_cache = {}
+
+
+def relic_perks(uid):
+    """جمع پرک‌های یادگارهای تجهیزشده + بونوس ست (کش ۲ ثانیه‌ای چون روی مسیرهای پرتکرار صدا زده می‌شه)."""
+    now = time.monotonic()
+    hit = _relic_perk_cache.get(uid)
+    if hit and now - hit[0] < 2:
+        return hit[1]
+    perks, slots = {}, set()
+    try:
+        for slot, key in equipped_items(uid).items():
+            info = RELIC_INFO.get(key)
+            if info and qty(uid, key) > 0:
+                slots.add(info["slot"])
+                for k, v in info["perks"].items():
+                    perks[k] = perks.get(k, 0) + v
+        if slots >= set(_RELIC_SLOT_ORDER):
+            for k, v in RELIC_SET_BONUS.items():
+                perks[k] = perks.get(k, 0) + v
+    except Exception:
+        logging.exception("relic_perks failed")
+        perks = {}
+    if len(_relic_perk_cache) > 5000:
+        _relic_perk_cache.clear()
+    _relic_perk_cache[uid] = (now, perks)
+    return perks
+
+
+def relic_perks_reset():
+    _relic_perk_cache.clear()
+
+
+# ---- هوک‌ها: توابع قبلی بدون تغییر می‌مونن و فقط خروجی/ورودی‌شون با پرک تنظیم می‌شه ----
+_boss_damage_roll_v17 = boss_damage_roll
+_reward_mult_v17 = reward_mult
+_grant_xp_v17 = grant_xp
+_adv_dmg_v17 = adv_dmg
+_sell_item_v17 = sell_item
+_list_item_v17 = list_item
+
+
+def boss_damage_roll(u):
+    dmg, note = _boss_damage_roll_v17(u)
+    pct = relic_perks(u["id"]).get("boss", 0)
+    if dmg > 0 and pct:
+        dmg = int(dmg * (1 + pct / 100))
+        note = (note + " • " if note else "") + f"🏺 یادگار +{pct}٪"
+    return dmg, note
+
+
+def reward_mult(uid):
+    return _reward_mult_v17(uid) + relic_perks(uid).get("coins", 0) / 100
+
+
+def grant_xp(uid, amount):
+    pct = relic_perks(uid).get("xp", 0)
+    if pct and amount > 0:
+        amount = max(1, int(round(amount * (1 + pct / 100))))
+    return _grant_xp_v17(uid, amount)
+
+
+def adv_dmg(uid, u, zone, raw, mult=1.0):
+    d = _adv_dmg_v17(uid, u, zone, raw, mult)
+    g = relic_perks(uid).get("guard", 0)
+    return max(1, int(d * (1 - g / 100))) if d > 0 and g else d
+
+
+def sell_item(uid, key):
+    if key in RELIC_INFO:
+        return False, "🏺 یادگارها همراه صاحبشون‌ان و قابل فروش نیستن."
+    return _sell_item_v17(uid, key)
+
+
+def list_item(uid, key, pct):
+    if key in RELIC_INFO:
+        return False, "🏺 یادگارها قابل معامله نیستن."
+    return _list_item_v17(uid, key, pct)
+
+
+def relics_of_class(cls):
+    """یادگارهای یک کلاس به ترتیب اسلات و پله: [(شماره, کلید, info)]"""
+    keys = [k for k, i in RELIC_INFO.items() if i["cls"] == cls]
+    keys.sort(key=lambda k: (_RELIC_SLOT_ORDER.index(RELIC_INFO[k]["slot"]), RELIC_INFO[k]["tier"]))
+    return [(n, k, RELIC_INFO[k]) for n, k in enumerate(keys, 1)]
+
+
+def _relic_status(uid, u, key):
+    if qty(uid, key) > 0:
+        return "✅ داری"
+    need = ITEMS[key][3]
+    if level_of(u["xp"]) < need:
+        return f"🔒 از لول {need} • 💳 {black_market_card_price_toman(key):,} تومان"
+    return f"🛒 {black_market_card_price_toman(key):,} تومان (بازار سیاه)"
+
+
+def relics_text(uid):
+    u = user_by_id(uid)
+    lst = relics_of_class(u["cls"])
+    have = sum(1 for _, k, _ in lst if qty(uid, k) > 0)
+    lines = [f"🏺 یادگارهای {CLASSES[u['cls']][0]} — {have}/{len(lst)}", "━━━━━━━━━━━━━━"]
+    for n, key, info in lst:
+        name, _, _, lvl, power, _ = ITEMS[key]
+        lines.append(f"{n}) {name}\n   {_RELIC_SLOT_EMOJI[info['slot']]} پله {info['tier']} • لول {lvl} • قدرت {power}"
+                     f"\n   {_relic_perk_line(info['perks'])}\n   {_relic_status(uid, u, key)}")
+    pk = relic_perks(uid)
+    setinfo = " • ".join(_RELIC_PERK_TEXT[k].format(v=v) for k, v in RELIC_SET_BONUS.items())
+    lines += ["━━━━━━━━━━━━━━",
+              "🎖 ست کامل (سلاح + زره + طلسم یادگار): " + setinfo,
+              ("🔥 پرک‌های فعال تو: " + _relic_perk_line(pk)) if pk else "💤 هنوز یادگاری تجهیز نکردی.",
+              "", "خرید فقط از «بازار سیاه» • برترین‌ها: «یادگارها برترین»"]
+    return "\n".join(lines)
+
+
+def relic_hall_text():
+    rows = db.execute("SELECT i.user_id, i.item, u.name FROM items i JOIN users u ON u.id=i.user_id "
+                      "WHERE i.item LIKE 'eld\\_%' ESCAPE '\\' AND i.qty>0").fetchall()
+    score = {}
+    for r in rows:
+        info = RELIC_INFO.get(r["item"])
+        if info:
+            s = score.setdefault(r["user_id"], [0, 0, r["name"]])
+            s[0] += 1
+            s[1] += info["tier"]
+    top = sorted(score.values(), key=lambda s: (-s[0], -s[1], s[2]))[:10]
+    if not top:
+        return "🏛 تالار یادگارداران هنوز خالیه. اولین نفر باش! (/یادگارها)"
+    medals = ["🥇", "🥈", "🥉"]
+    return "🏛 تالار یادگارداران\n━━━━━━━━━━━━━━\n" + "\n".join(
+        f"{medals[i] if i < 3 else '🔹'} {s[2]} — {s[0]} یادگار (امتیاز {s[1]})" for i, s in enumerate(top))
+
+
+@command("یادگارها", "relics", args=True)
+async def cmd_relics(update, ctx, args):
+    u = get_user(update.effective_user)
+    if args and args[0] in ("برترین", "برترین‌ها", "top"):
+        return await update.message.reply_text(relic_hall_text())
+    if not has_char(u):
+        return await update.message.reply_text("اول با /start شخصیتت رو بساز، بعد یادگارها رو ببین.")
+    await update.message.reply_text(relics_text(u["id"]))
+
+
+# ---------------- END v18 RELIC OVERHAUL ----------------
+
+
+
+# ============================================================================
+# v20: اقتصاد دزدی متعادل + سرجایزه/دستگیری + چالش هفتگی گروه + شروع سریع + آمار ادمین + بازگشت‌پاداش
+# همه‌ی اعداد از ثابت‌های همین بخش تنظیم می‌شن (و ثابت‌های ROB_* بالای do_rob).
+# ============================================================================
+ROB_VICTIM_DAILY_MAX = 3                       # هر نفر در روز حداکثر این‌قدر بار موفق دزدیده می‌شه
+ROB_DAILY_CAP_PER_LEVEL = {"bandit": 1200, "other": 600}   # سقف غنیمت روزانه = این عدد × لول
+ROB_BOUNTY_SHARE = 0.30                        # ٪ غنیمت که به سرجایزه‌ی دزد اضافه می‌شه
+ROB_BOUNTY_CAP = 60_000
+ROB_BOUNTY_TTL = 48 * 3600                     # سرجایزه بعد از ۴۸ ساعت بی‌دزدی منقضی می‌شه
+ROB_ARREST_MIN = 500                           # کمترین سرجایزه‌ی قابل دستگیری
+ROB_ARREST_COOLDOWN = 900
+ROB_ARREST_DAILY_PER_LEVEL = 400               # سقف جایزه‌ی دستگیری روزانه = این عدد × لول
+
+for _ddl in (
+    "CREATE TABLE IF NOT EXISTS rob_daily(user_id INTEGER NOT NULL, day INTEGER NOT NULL, "
+    "victim_hits INTEGER NOT NULL DEFAULT 0, stolen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))",
+    "CREATE TABLE IF NOT EXISTS bounty(user_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS arrest_state(user_id INTEGER PRIMARY KEY, last_ts REAL NOT NULL DEFAULT 0, "
+    "day INTEGER NOT NULL DEFAULT 0, earned INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS group_goals(chat_id INTEGER NOT NULL, week INTEGER NOT NULL, kind TEXT NOT NULL, "
+    "progress INTEGER NOT NULL DEFAULT 0, goal INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0, "
+    "announced INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat_id, week, kind))",
+    "CREATE TABLE IF NOT EXISTS group_goal_contrib(chat_id INTEGER NOT NULL, week INTEGER NOT NULL, kind TEXT NOT NULL, "
+    "user_id INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat_id, week, kind, user_id))",
+    "CREATE TABLE IF NOT EXISTS group_points(chat_id INTEGER NOT NULL, week INTEGER NOT NULL, points INTEGER NOT NULL DEFAULT 0, "
+    "all_done INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(chat_id, week))",
+    "CREATE TABLE IF NOT EXISTS group_titles(chat_id INTEGER PRIMARY KEY, champion_weeks INTEGER NOT NULL DEFAULT 0, "
+    "hero_weeks INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS metrics_active(day INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(day, user_id))",
+    "CREATE TABLE IF NOT EXISTS metrics_cmd(day INTEGER NOT NULL, cmd TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, cmd))",
+    "CREATE TABLE IF NOT EXISTS comeback(user_id INTEGER PRIMARY KEY, ts REAL NOT NULL DEFAULT 0)",
+):
+    db.execute(_ddl)
+
+
+# ---------------------------------------------------------------- سرجایزه و دستگیری
+def bounty_of(uid):
+    r = db.execute("SELECT amount, updated FROM bounty WHERE user_id=?", (uid,)).fetchone()
+    if not r or r["amount"] <= 0 or time.time() - r["updated"] > ROB_BOUNTY_TTL:
+        return 0
+    return r["amount"]
+
+
+def add_bounty(uid, stolen):
+    """بعد از هر دزدی موفق، بخشی از غنیمت به سرجایزه‌ی دزد اضافه می‌شه. مقدار جدید رو برمی‌گردونه."""
+    cur = bounty_of(uid)
+    new = min(ROB_BOUNTY_CAP, cur + int(stolen * ROB_BOUNTY_SHARE))
+    db.execute("INSERT INTO bounty(user_id, amount, updated) VALUES(?,?,?) "
+               "ON CONFLICT(user_id) DO UPDATE SET amount=excluded.amount, updated=excluded.updated",
+               (uid, new, time.time()))
+    return new
+
+
+def do_arrest(me_id, t_id, t_name):
+    with tx():
+        me, t = user_by_id(me_id), user_by_id(t_id)
+        if me_id == t_id:
+            return "نمی‌تونی خودت رو دستگیر کنی 😅"
+        if not has_char(t):
+            return "این بازیکن هنوز شخصیت نساخته."
+        st = db.execute("SELECT * FROM arrest_state WHERE user_id=?", (me_id,)).fetchone()
+        last = st["last_ts"] if st else 0
+        if time.time() - last < ROB_ARREST_COOLDOWN:
+            return f"⏳ {fmt_time(ROB_ARREST_COOLDOWN - (time.time() - last))} دیگه می‌تونی دستگیری کنی."
+        reward_pool = bounty_of(t_id)
+        if reward_pool < ROB_ARREST_MIN:
+            return f"{t_name} سرجایزه‌ی قابل‌توجهی نداره (حداقل {ROB_ARREST_MIN:,} سکه)."
+        day = tehran_day()
+        earned = st["earned"] if st and st["day"] == day else 0
+        lvl = level_of(me["xp"])
+        room = ROB_ARREST_DAILY_PER_LEVEL * lvl - earned
+        if room <= 0:
+            return f"👮 امروز به سقف جایزه‌ی دستگیری ({ROB_ARREST_DAILY_PER_LEVEL * lvl:,}) رسیدی؛ فردا بیا."
+        guard = (me["job"] or "").strip() == "نگهبان"
+        chance = 0.50 + (0.25 if guard else 0.0) + best_power(me_id, "weapon") / 400 - (0.10 if _is_bandit(t) else 0.0)
+        chance = max(0.25, min(0.85, chance))
+        db.execute("INSERT INTO arrest_state(user_id, last_ts, day, earned) VALUES(?,?,?,?) "
+                   "ON CONFLICT(user_id) DO UPDATE SET last_ts=excluded.last_ts, day=excluded.day, earned=excluded.earned",
+                   (me_id, time.time(), day, earned))
+        tag = f"\n🎲 شانس دستگیری: {int(chance * 100)}٪"
+        if random.random() >= chance:
+            xp, note = grant_xp(me_id, 2)
+            return f"🏃 {t_name} از دستت فرار کرد! دفعه‌ی بعد آماده‌تر باش.\n✨ +{xp} XP" + note + tag
+        pay = max(1, min(reward_pool, t["coins"] // 2, room))
+        add_coins(t_id, -pay)
+        add_coins(me_id, pay)
+        db.execute("UPDATE bounty SET amount=0 WHERE user_id=?", (t_id,))
+        db.execute("UPDATE arrest_state SET earned=earned+? WHERE user_id=?", (pay, me_id))
+        xp, note = grant_xp(me_id, 20 if guard else 15)
+        notify(t_id, f"🚔 {me['name']} تو رو دستگیر کرد! {pay:,} سکه از سرجایزه‌ات رفت.")
+        return f"🚔 دستگیرش کردی! {pay:,} سکه جایزه گرفتی.\n✨ +{xp} XP" + note + tag
+
+
+@command("دستگیری", "arrest", level=5)
+async def cmd_arrest(update, ctx, args):
+    msg = update.message
+    if not msg.reply_to_message:
+        return await msg.reply_text("روی پیام مجرم ریپلای کن و بنویس: دستگیری\nلیست تحت تعقیب‌ها: «تحت تعقیب»")
+    vt = msg.reply_to_message.from_user
+    me = get_user(update.effective_user)
+    if vt.is_bot:
+        return await msg.reply_text("هدف نامعتبره.")
+    target = user_by_id(vt.id)
+    await msg.reply_text(do_arrest(me["id"], vt.id, target["name"] if target else vt.first_name))
+
+
+@command("تحت تعقیب", "wanted")
+async def cmd_wanted(update, ctx, args):
+    rows = db.execute("SELECT b.user_id, b.amount, u.name FROM bounty b JOIN users u ON u.id=b.user_id "
+                      "WHERE b.amount>=? AND b.updated>? ORDER BY b.amount DESC LIMIT 10",
+                      (ROB_ARREST_MIN, time.time() - ROB_BOUNTY_TTL)).fetchall()
+    if not rows:
+        return await update.message.reply_text("🕊 الان کسی تحت تعقیب نیست؛ شهر امنه!")
+    medals = ["🥇", "🥈", "🥉"]
+    await update.message.reply_text(
+        "🚨 تحت تعقیب‌ها\n━━━━━━━━━━━━━━\n" +
+        "\n".join(f"{medals[i] if i < 3 else '🔹'} {r['name']} — سرجایزه {r['amount']:,} سکه" for i, r in enumerate(rows)) +
+        "\n\nروی پیامشون ریپلای کن و بنویس «دستگیری» (نگهبان‌ها شانس بیشتری دارن).")
+
+
+# ---------------------------------------------------------------- چالش هفتگی گروه
+GROUP_GOALS = {   # per: هدف به‌ازای هر عضو فعال • floor: حداقل تعداد عضو برای محاسبه • need: حداقل مشارکت برای جایزه
+    "work": {"emoji": "💼", "label": "کار گروهی", "unit": "بار کار", "per": 40, "floor": 3, "cap": 1200, "weight": 1, "need": 3},
+    "adv":  {"emoji": "🗺", "label": "ماجراجویی گروهی", "unit": "سفر کامل", "per": 6, "floor": 3, "cap": 200, "weight": 6, "need": 1},
+    "boss": {"emoji": "👹", "label": "شکار غول", "unit": "غول شکست‌خورده", "per": None, "floor": 0, "cap": 4, "weight": 25, "need": 1},
+}
+GOAL_REWARD_COINS = 1500        # جایزه‌ی هر هدف برای هر مشارکت‌کننده (+ لول × GOAL_REWARD_PER_LEVEL)
+GOAL_REWARD_PER_LEVEL = 80
+GOAL_REWARD_XP = 80
+GOAL_ALL_BONUS_COINS = 5000     # بونوس «قهرمانان هفته» وقتی هر سه هدف کامل شد
+GOAL_ALL_BONUS_XP = 200
+GOAL_TOP_REWARDS = [3000, 2000, 1000]   # جایزه‌ی ۳ گروه برتر هفته به هر مشارکت‌کننده
+GROUP_WEEK_MIN_POINTS = 60      # حداقل امتیاز برای ورود به رده‌بندی
+GROUP_MEMBER_MIN_POINTS = 5     # حداقل امتیاز فردی برای گرفتن جایزه‌ی رده‌بندی
+
+
+def _gg_active(chat_id):
+    r = db.execute("SELECT COUNT(*) FROM chat_players WHERE chat_id=? AND ts>?", (chat_id, time.time() - 7 * 86400)).fetchone()
+    return r[0] if r else 0
+
+
+def _gg_goal_size(kind, active):
+    spec = GROUP_GOALS[kind]
+    if kind == "boss":
+        return max(1, min(spec["cap"], 1 + active // 6))
+    return max(spec["per"] * spec["floor"], min(spec["cap"], spec["per"] * max(spec["floor"], active)))
+
+
+def _gg_ensure(chat_id, week):
+    active = _gg_active(chat_id)
+    for kind in GROUP_GOALS:
+        db.execute("INSERT OR IGNORE INTO group_goals(chat_id, week, kind, goal) VALUES(?,?,?,?)",
+                   (chat_id, week, kind, _gg_goal_size(kind, active)))
+
+
+def group_goal_add(chat_id, uid, kind, n=1):
+    """مشارکت بازیکن رو در هدف هفتگی گروه ثبت می‌کنه و با کامل شدن هدف، جایزه می‌ده."""
+    if chat_id is None or chat_id >= 0 or kind not in GROUP_GOALS or n <= 0:
+        return
+    spec, week = GROUP_GOALS[kind], week_id()
+    with tx():
+        _gg_ensure(chat_id, week)
+        db.execute("UPDATE group_goals SET progress=progress+? WHERE chat_id=? AND week=? AND kind=?", (n, chat_id, week, kind))
+        db.execute("INSERT INTO group_goal_contrib(chat_id, week, kind, user_id, n) VALUES(?,?,?,?,?) "
+                   "ON CONFLICT(chat_id, week, kind, user_id) DO UPDATE SET n=n+excluded.n", (chat_id, week, kind, uid, n))
+        db.execute("INSERT INTO group_points(chat_id, week, points) VALUES(?,?,?) "
+                   "ON CONFLICT(chat_id, week) DO UPDATE SET points=points+excluded.points", (chat_id, week, n * spec["weight"]))
+        g = db.execute("SELECT * FROM group_goals WHERE chat_id=? AND week=? AND kind=?", (chat_id, week, kind)).fetchone()
+        if g["done"] or g["progress"] < g["goal"]:
+            return
+        db.execute("UPDATE group_goals SET done=1, announced=0 WHERE chat_id=? AND week=? AND kind=?", (chat_id, week, kind))
+        for r in db.execute("SELECT user_id FROM group_goal_contrib WHERE chat_id=? AND week=? AND kind=? AND n>=?",
+                            (chat_id, week, kind, spec["need"])).fetchall():
+            u = user_by_id(r["user_id"])
+            if not u:
+                continue
+            coins = GOAL_REWARD_COINS + GOAL_REWARD_PER_LEVEL * level_of(u["xp"])
+            add_coins(u["id"], coins)
+            xp, _ = grant_xp(u["id"], GOAL_REWARD_XP)
+            notify(u["id"], f"🎯 هدف هفتگی گروه «{spec['label']}» کامل شد!\n💰 +{coins:,} سکه • ✨ +{xp} XP")
+        done = db.execute("SELECT COUNT(*) FROM group_goals WHERE chat_id=? AND week=? AND done=1", (chat_id, week)).fetchone()[0]
+        if done >= len(GROUP_GOALS):
+            db.execute("UPDATE group_points SET all_done=1 WHERE chat_id=? AND week=?", (chat_id, week))
+            db.execute("INSERT INTO group_titles(chat_id, hero_weeks) VALUES(?,1) "
+                       "ON CONFLICT(chat_id) DO UPDATE SET hero_weeks=hero_weeks+1", (chat_id,))
+            seen = set()
+            for r in db.execute("SELECT user_id FROM group_goal_contrib WHERE chat_id=? AND week=?", (chat_id, week)).fetchall():
+                if r["user_id"] in seen or not user_by_id(r["user_id"]):
+                    continue
+                seen.add(r["user_id"])
+                add_coins(r["user_id"], GOAL_ALL_BONUS_COINS)
+                xp, _ = grant_xp(r["user_id"], GOAL_ALL_BONUS_XP)
+                notify(r["user_id"], f"🏆 گروهتون «قهرمانان هفته» شد!\n💰 +{GOAL_ALL_BONUS_COINS:,} سکه • ✨ +{xp} XP")
+
+
+async def group_goal_announce(ctx, chat_id):
+    if chat_id >= 0:
+        return
+    week = week_id()
+    rows = db.execute("SELECT kind FROM group_goals WHERE chat_id=? AND week=? AND done=1 AND announced=0", (chat_id, week)).fetchall()
+    if not rows:
+        return
+    db.execute("UPDATE group_goals SET announced=1 WHERE chat_id=? AND week=? AND done=1 AND announced=0", (chat_id, week))
+    lines = [f"🎉 هدف هفتگی گروه کامل شد: {GROUP_GOALS[r['kind']]['emoji']} {GROUP_GOALS[r['kind']]['label']}!" for r in rows]
+    gp = db.execute("SELECT all_done FROM group_points WHERE chat_id=? AND week=?", (chat_id, week)).fetchone()
+    if gp and gp["all_done"]:
+        lines.append("🏆 هر سه هدف کامل شد؛ شما «قهرمانان هفته» هستید!")
+    lines.append("جایزه‌ی همه‌ی مشارکت‌کننده‌ها واریز شد (پیام‌های تازه). برای جزئیات: «چالش گروه»")
+    try:
+        await ctx.bot.send_message(chat_id, "\n".join(lines))
+    except Exception:
+        logging.debug("group goal announce failed", exc_info=True)
+
+
+def _left_text(sec):
+    sec = max(0, int(sec))
+    d, h = sec // 86400, (sec % 86400) // 3600
+    return f"{d} روز و {h} ساعت" if d else (f"{h} ساعت" if h else f"{max(1, sec // 60)} دقیقه")
+
+
+def _bar(done, total, width=10):
+    k = 0 if total <= 0 else min(width, int(width * done / total))
+    return "▰" * k + "▱" * (width - k)
+
+
+def group_challenge_text(chat_id):
+    week = week_id()
+    with tx():
+        _gg_ensure(chat_id, week)
+    goals = {g["kind"]: g for g in db.execute("SELECT * FROM group_goals WHERE chat_id=? AND week=?", (chat_id, week)).fetchall()}
+    lines = ["🎯 چالش هفتگی گروه", f"⏳ {_left_text(week_end_ts() - time.time())} تا پایان هفته", "━━━━━━━━━━━━━━"]
+    for kind, spec in GROUP_GOALS.items():
+        g = goals[kind]
+        pr = min(g["progress"], g["goal"])
+        lines.append(f"{spec['emoji']} {spec['label']}: {pr:,}/{g['goal']:,} {spec['unit']}\n   {_bar(pr, g['goal'])} "
+                     f"{'✅ کامل' if g['done'] else str(int(100 * pr / max(1, g['goal']))) + '٪'}")
+    pts = {}
+    for r in db.execute("SELECT kind, user_id, n FROM group_goal_contrib WHERE chat_id=? AND week=?", (chat_id, week)).fetchall():
+        pts[r["user_id"]] = pts.get(r["user_id"], 0) + r["n"] * GROUP_GOALS[r["kind"]]["weight"]
+    if pts:
+        lines.append("━━━━━━━━━━━━━━\n🌟 برترین مشارکت‌کننده‌ها:")
+        medals = ["🥇", "🥈", "🥉"]
+        for i, (uid, p) in enumerate(sorted(pts.items(), key=lambda kv: -kv[1])[:5]):
+            lines.append(f"{medals[i] if i < 3 else '🔹'} {uname(uid)} — {p:,} امتیاز")
+    total = db.execute("SELECT points FROM group_points WHERE chat_id=? AND week=?", (chat_id, week)).fetchone()
+    if total:
+        rank = db.execute("SELECT COUNT(*)+1 FROM group_points WHERE week=? AND points>?", (week, total["points"])).fetchone()[0]
+        lines.append(f"━━━━━━━━━━━━━━\n📊 امتیاز گروه: {total['points']:,} • رتبه‌ی این هفته: {rank}")
+    lines.append(f"\nجایزه‌ی هر هدف: {GOAL_REWARD_COINS:,}+ سکه برای هر مشارکت‌کننده؛ با کامل شدن هر سه: بونوس {GOAL_ALL_BONUS_COINS:,} سکه.\n"
+                 "«کار» و «ماجراجویی» بزنید و غول گروه رو با هم بکشید!")
+    return "\n".join(lines)
+
+
+@command("چالش گروه", "challenge", "هدف گروه", "چالش هفتگی")
+async def cmd_group_challenge(update, ctx, args):
+    chat = update.effective_chat
+    if chat.type not in ("group", "supergroup"):
+        return await update.message.reply_text("چالش گروه فقط توی گروه کار می‌کنه؛ این دستور رو اون‌جا بزن.")
+    await update.message.reply_text(group_challenge_text(chat.id))
+
+
+def top_groups_text():
+    week = week_id()
+    rows = db.execute("SELECT g.chat_id, g.points, g.all_done, COALESCE(c.title,'') title, COALESCE(t.champion_weeks,0) champ, "
+                      "COALESCE(t.hero_weeks,0) hero FROM group_points g LEFT JOIN chats c ON c.chat_id=g.chat_id "
+                      "LEFT JOIN group_titles t ON t.chat_id=g.chat_id WHERE g.week=? AND g.points>0 "
+                      "ORDER BY g.points DESC LIMIT 10", (week,)).fetchall()
+    last = meta_get("group_week_winner")
+    head = ["🏆 گروه‌های برتر این هفته", f"⏳ {_left_text(week_end_ts() - time.time())} تا پایان هفته", "━━━━━━━━━━━━━━"]
+    if not rows:
+        head.append("هنوز گروهی امتیاز نگرفته؛ اولین باش! («چالش گروه»)")
+    medals = ["🥇", "🥈", "🥉"]
+    for i, r in enumerate(rows):
+        badge = (" 👑" * min(r["champ"], 3)) + (" 🎖" if r["all_done"] else "")
+        head.append(f"{medals[i] if i < 3 else '🔹'} {(r['title'] or 'گروه بی‌نام')[:28]} — {r['points']:,} امتیاز{badge}")
+    head.append("━━━━━━━━━━━━━━")
+    head.append(f"جایزه‌ی ۳ گروه برتر هفته: {GOAL_TOP_REWARDS[0]:,} / {GOAL_TOP_REWARDS[1]:,} / {GOAL_TOP_REWARDS[2]:,} سکه برای هر مشارکت‌کننده")
+    if last:
+        name, _, pts = last.rpartition("|")
+        head.append(f"👑 قهرمان هفته‌ی قبل: {name} ({pts} امتیاز)")
+    return "\n".join(head)
+
+
+@command("گروه های هفته", "گروه‌های هفته", "رده بندی هفته", "رده‌بندی هفته", "weeklygroups")
+async def cmd_group_week_top(update, ctx, args):
+    await update.message.reply_text(top_groups_text())
+
+
+def settle_group_week(prev_week):
+    rows = db.execute("SELECT g.chat_id, g.points, COALESCE(c.title,'') title FROM group_points g "
+                      "LEFT JOIN chats c ON c.chat_id=g.chat_id WHERE g.week=? AND g.points>=? "
+                      "ORDER BY g.points DESC LIMIT ?", (prev_week, GROUP_WEEK_MIN_POINTS, len(GOAL_TOP_REWARDS))).fetchall()
+    with tx():
+        for rank, r in enumerate(rows):
+            pts = {}
+            for c in db.execute("SELECT kind, user_id, n FROM group_goal_contrib WHERE chat_id=? AND week=?",
+                                (r["chat_id"], prev_week)).fetchall():
+                pts[c["user_id"]] = pts.get(c["user_id"], 0) + c["n"] * GROUP_GOALS[c["kind"]]["weight"]
+            for uid, p in pts.items():
+                if p >= GROUP_MEMBER_MIN_POINTS and user_by_id(uid):
+                    add_coins(uid, GOAL_TOP_REWARDS[rank])
+                    notify(uid, f"🏆 گروه شما رتبه‌ی {rank + 1} هفته‌ی گذشته شد!\n💰 +{GOAL_TOP_REWARDS[rank]:,} سکه")
+            if rank == 0:
+                db.execute("INSERT INTO group_titles(chat_id, champion_weeks) VALUES(?,1) "
+                           "ON CONFLICT(chat_id) DO UPDATE SET champion_weeks=champion_weeks+1", (r["chat_id"],))
+                meta_set("group_week_winner", f"{(r['title'] or 'گروه بی‌نام')[:28]}|{r['points']}")
+        old = prev_week - 6
+        for t in ("group_goals", "group_goal_contrib", "group_points"):
+            db.execute(f"DELETE FROM {t} WHERE week<?", (old,))
+
+
+_weekly_tick_v19 = weekly_tick
+
+
+def weekly_tick():
+    prev = meta_get("week_cur")
+    _weekly_tick_v19()
+    try:
+        cur = meta_get("week_cur")
+        if prev is not None and cur is not None and int(cur) != int(prev):
+            settle_group_week(int(prev))
+    except Exception:
+        logging.exception("group week settle failed")
+
+
+_adv_finish_v19 = adv_finish
+_settle_boss_v19 = settle_boss
+
+
+def adv_finish(uid, u, run, outcome, chat_id):
+    res = _adv_finish_v19(uid, u, run, outcome, chat_id)
+    try:
+        if outcome == "complete":
+            group_goal_add(chat_id, uid, "adv", 1)
+    except Exception:
+        logging.exception("group goal (adv) failed")
+    return res
+
+
+def settle_boss(chat_id, killed, killer_id=None):
+    rows = []
+    if killed:
+        rows = db.execute("SELECT user_id FROM boss_damage WHERE chat_id=? AND dmg>0", (chat_id,)).fetchall()
+    text = _settle_boss_v19(chat_id, killed, killer_id)
+    try:
+        for r in rows:
+            group_goal_add(chat_id, r["user_id"], "boss", 1)
+    except Exception:
+        logging.exception("group goal (boss) failed")
+    return text
+
+
+# ---------------------------------------------------------------- شروع سریع
+def quick_start_text(uid):
+    u = user_by_id(uid)
+    owns = any(ITEMS.get(r["item"], ("", ""))[1] in ("weapon", "armor", "charm", "tool")
+               for r in db.execute("SELECT item FROM items WHERE user_id=? AND qty>0", (uid,)).fetchall())
+    in_goal = db.execute("SELECT 1 FROM group_goal_contrib WHERE user_id=? LIMIT 1", (uid,)).fetchone() is not None
+    steps = [
+        ("💼 «کار»", "هر ۵ دقیقه سکه و XP", u["work_count"] > 0),
+        ("🎁 «جایزه»", "جایزه‌ی روزانه؛ هر روز بزن تا استریک بسازی", u["last_daily"] > 0),
+        ("🛒 «فروشگاه»", "یه وسیله‌ی کلاس خودت بخر و تجهیز کن", owns),
+        ("🗺 «ماجراجویی»", "سفر پرغنیمت (از لول ۲)", u["adv_count"] > 0),
+        ("🤝 «چالش گروه»", "با دوستات هدف هفتگی رو بزنید و جایزه بگیرید", in_goal),
+    ]
+    first_open = next((i for i, s in enumerate(steps) if not s[2]), None)
+    lines = ["🚀 شروع سریع — ۵ قدم تا قدرت", "━━━━━━━━━━━━━━"]
+    for i, (name, desc, done) in enumerate(steps):
+        lines.append(f"{'✅' if done else ('👉' if i == first_open else '⬜')} {i + 1}. {name} — {desc}")
+    lines += ["━━━━━━━━━━━━━━",
+              "🎁 ماموریت‌های شروع با جایزه: «سرآغاز»",
+              "🎯 بعدش: «شغل» (لول ۵) • «دزدی» (لول ۸) • «انجمن» • «غول» • «یادگارها» • «راهنما»",
+              "💡 همه‌ی این‌ها فقط توی گروه کار می‌کنن."]
+    if first_open is None:
+        lines.insert(2, "🎉 هر ۵ قدم رو رفتی! حالا وقت رقابته: «آرنا» و «غول» و «جنگ انجمن».")
+    return "\n".join(lines)
+
+
+@command("شروع سریع", "quickstart", "راهنمای سریع")
+async def cmd_quick_start(update, ctx, args):
+    u = get_user(update.effective_user)
+    if not has_char(u):
+        return await update.message.reply_text("اول با /start شخصیتت رو بساز، بعد «شروع سریع» رو بزن.")
+    await update.message.reply_text(quick_start_text(u["id"]))
+
+
+_created_text_v19 = created_text
+
+
+def created_text(u):
+    return _created_text_v19(u) + "\n\n🚀 مسیر ۵ قدمی ساده می‌خوای؟ بنویس: «شروع سریع»"
+
+
+# ---------------------------------------------------------------- آمار و متریک
+_metrics_seen = set()
+_metrics_cmd = {}
+_metrics_flush_at = [0.0]
+
+
+def _metrics_touch(uid, cmd_name=None):
+    day = tehran_day()
+    if len(_metrics_seen) > 50000:
+        _metrics_seen.clear()
+    if (day, uid) not in _metrics_seen:
+        _metrics_seen.add((day, uid))
+        db.execute("INSERT OR IGNORE INTO metrics_active(day, user_id) VALUES(?,?)", (day, uid))
+    if cmd_name:
+        _metrics_cmd[(day, cmd_name)] = _metrics_cmd.get((day, cmd_name), 0) + 1
+    if time.time() - _metrics_flush_at[0] > 60:
+        metrics_flush()
+
+
+def metrics_flush():
+    _metrics_flush_at[0] = time.time()
+    if not _metrics_cmd:
+        return
+    items, _ = list(_metrics_cmd.items()), _metrics_cmd.clear()
+    with tx():
+        for (day, name), n in items:
+            db.execute("INSERT INTO metrics_cmd(day, cmd, n) VALUES(?,?,?) ON CONFLICT(day, cmd) DO UPDATE SET n=n+excluded.n",
+                       (day, name, n))
+
+
+def stats_text():
+    metrics_flush()
+    now, today = time.time(), tehran_day()
+
+    def active(a, b):
+        return db.execute("SELECT COUNT(DISTINCT user_id) FROM metrics_active WHERE day BETWEEN ? AND ?", (a, b)).fetchone()[0]
+    players = db.execute("SELECT COUNT(*) FROM users WHERE cls!=''").fetchone()[0]
+    new1 = db.execute("SELECT COUNT(*) FROM users WHERE cls!='' AND created>?", (now - 86400,)).fetchone()[0]
+    new7 = db.execute("SELECT COUNT(*) FROM users WHERE cls!='' AND created>?", (now - 7 * 86400,)).fetchone()[0]
+    lines = ["📊 آمار الدوریا", "━━━━━━━━━━━━━━",
+             f"👥 بازیکن‌ها: {players:,} (جدید ۲۴ساعت: {new1} • ۷روز: {new7})",
+             f"🔥 فعال امروز: {active(today, today)} • دیروز: {active(today - 1, today - 1)} • ۷روز: {active(today - 6, today)} • ۳۰روز: {active(today - 29, today)}"]
+    cohorts = {}
+    for r in db.execute("SELECT id, created FROM users WHERE cls!='' AND created>?", (now - 9 * 86400,)).fetchall():
+        cohorts.setdefault(tehran_day(r["created"]), []).append(r["id"])
+    ret = []
+    for d in sorted(cohorts, reverse=True):
+        if d >= today or len(cohorts[d]) < 3:
+            continue
+        ids = cohorts[d]
+        back = db.execute(f"SELECT COUNT(DISTINCT user_id) FROM metrics_active WHERE day=? AND user_id IN ({','.join('?' * len(ids))})",
+                          [d + 1] + ids).fetchone()[0]
+        ret.append(f"روز −{today - d}: {back}/{len(ids)} ({100 * back // len(ids)}٪)")
+    lines.append("🔁 بازگشت روز بعد (D1): " + (" • ".join(ret[:5]) if ret else "داده‌ی کافی نیست"))
+    c = lambda sql, *a: db.execute(sql, a).fetchone()[0]
+    lines += ["━━━━━━━━━━━━━━", "🧭 قیف بازیکن‌ها:",
+              f"• شخصیت ساخته: {players:,}",
+              f"• حداقل یک بار کار کرده: {c('SELECT COUNT(*) FROM users WHERE cls!=? AND work_count>0', '')}",
+              f"• لول ۵+: {c('SELECT COUNT(*) FROM users WHERE cls!=? AND xp>=?', '', xp_for_level(5))}",
+              f"• لول ۱۰+: {c('SELECT COUNT(*) FROM users WHERE cls!=? AND xp>=?', '', xp_for_level(10))}",
+              f"• لول ۳۰: {c('SELECT COUNT(*) FROM users WHERE cls!=? AND xp>=?', '', xp_for_level(LEVEL_CAP))}"]
+    top = db.execute("SELECT cmd, n FROM metrics_cmd WHERE day=? ORDER BY n DESC LIMIT 8", (today,)).fetchall()
+    if top:
+        lines += ["━━━━━━━━━━━━━━", "⌨️ پرکاربردترین دستورهای امروز:", " • ".join(f"{r['cmd']} ({r['n']})" for r in top)]
+    n_chats = c("SELECT COUNT(*) FROM chats")
+    act_chats = c("SELECT COUNT(*) FROM chats WHERE last_active>?", now - 86400)
+    gg = c("SELECT COUNT(*) FROM group_goals WHERE week=? AND done=1", week_id())
+    lines += ["━━━━━━━━━━━━━━", f"🏘 گروه‌ها: {n_chats:,} (فعال ۲۴ساعت: {act_chats}) • هدف کامل‌شده‌ی این هفته: {gg}"]
+    m30 = c("SELECT COUNT(*) FROM manual_relic_orders WHERE status='approved' AND decided>?", now - 30 * 86400)
+    t30 = c("SELECT COALESCE(SUM(amount_toman),0) FROM manual_relic_orders WHERE status='approved' AND decided>?", now - 30 * 86400)
+    s30 = c("SELECT COUNT(*) FROM stars_payments WHERE created>?", now - 30 * 86400)
+    pend = c("SELECT COUNT(*) FROM manual_relic_orders WHERE status='review'")
+    lines += ["━━━━━━━━━━━━━━", f"💳 فروش ۳۰ روز: {m30} سفارش کارتی ({t30:,} تومان) • {s30} پرداخت Stars • در انتظار بررسی: {pend}"]
+    wanted = c("SELECT COUNT(*) FROM bounty WHERE amount>=? AND updated>?", ROB_ARREST_MIN, now - ROB_BOUNTY_TTL)
+    lines.append(f"🚨 تحت‌تعقیب فعال: {wanted}")
+    return "\n".join(lines)
+
+
+@command("آمار", "stats", admin=True)
+async def cmd_stats(update, ctx, args):
+    await update.message.reply_text(stats_text())
+
+
+# ---------------------------------------------------------------- پاداش بازگشت
+COMEBACK_MIN_DAYS = 3
+COMEBACK_COOLDOWN_DAYS = 14
+
+
+def comeback_grant(uid):
+    """اگه بازیکن ≥۳ روز نبوده، پاداش بازگشت می‌ده. متن پاداش یا None."""
+    u = user_by_id(uid)
+    if not has_char(u):
+        return None
+    today = tehran_day()
+    prev = db.execute("SELECT MAX(day) FROM metrics_active WHERE user_id=? AND day<?", (uid, today)).fetchone()[0]
+    if prev is None or today - prev < COMEBACK_MIN_DAYS:
+        return None
+    if db.execute("SELECT 1 FROM comeback WHERE user_id=? AND ts>?", (uid, time.time() - COMEBACK_COOLDOWN_DAYS * 86400)).fetchone():
+        return None
+    gap, lvl = today - prev, level_of(u["xp"])
+    coins = min(5000, (500 + 60 * lvl) * (2 if gap >= 7 else 1))
+    with tx():
+        add_coins(uid, coins)
+        xp, _ = grant_xp(uid, 60)
+        db.execute("INSERT INTO comeback(user_id, ts) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET ts=excluded.ts", (uid, time.time()))
+    return f"🎁 خوش برگشتی {u['name']}! {gap} روز نبودی.\n💰 +{coins:,} سکه • ✨ +{xp} XP\nبرای شروع: «شروع سریع»"
+
+
+# ---------------------------------------------------------------- هوک‌های مسیریاب
+_router_v19 = router
+_callbacks_v19 = callbacks
+
+
+async def router(update, ctx):
+    msg, user = update.message, update.effective_user
+    pre_wc, bonus = None, None
+    if msg and msg.text and user and not user.is_bot:
+        try:
+            ub = user_by_id(user.id)
+            if has_char(ub) and not is_banned(user.id):
+                pre_wc = ub["work_count"]
+                bonus = comeback_grant(user.id)       # باید قبل از ثبت فعالیت امروز باشه
+                parsed = parse_command(msg.text, ctx.bot.username)
+                _metrics_touch(user.id, parsed[0].fn.__name__.replace("cmd_", "") if parsed else None)
+        except Exception:
+            logging.exception("router pre-hook failed")
+    await _router_v19(update, ctx)
+    try:
+        chat = update.effective_chat
+        if pre_wc is not None and chat and chat.type in ("group", "supergroup"):
+            ua = user_by_id(user.id)
+            if ua and ua["work_count"] > pre_wc:
+                group_goal_add(chat.id, user.id, "work", ua["work_count"] - pre_wc)
+        if bonus:
+            await msg.reply_text(bonus)
+        if chat and chat.type in ("group", "supergroup"):
+            await group_goal_announce(ctx, chat.id)
+    except Exception:
+        logging.exception("router post-hook failed")
+
+
+async def callbacks(update, ctx):
+    try:
+        q = update.callback_query
+        if q and q.from_user and has_char(user_by_id(q.from_user.id)):
+            _metrics_touch(q.from_user.id)
+    except Exception:
+        logging.exception("callbacks metrics failed")
+    await _callbacks_v19(update, ctx)
+# ---------------- END v20 ----------------
+
+
+
 def main():
     if not TOKEN:
         raise RuntimeError("متغیر محیطی BOT_TOKEN تنظیم نشده است؛ توکن را داخل کد ننویسید.")
@@ -11295,6 +13078,10 @@ def main():
     if hasattr(builder, "post_stop"):
         builder = builder.post_stop(_post_stop)
     app = builder.build()
+    app.add_handler(PreCheckoutQueryHandler(stars_precheckout))
+    app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, stars_successful_payment))
+    app.add_handler(CallbackQueryHandler(manual_order_admin_callback, pattern=r"^pay(?:ok|no):\d+$"), group=-1)
+    app.add_handler(MessageHandler(filters.PHOTO | filters.Document.ALL, manual_receipt_media_update), group=-1)
     app.add_handler(MessageHandler(filters.Document.ALL, restore_handler))
     app.add_handler(MessageHandler(filters.TEXT, router))
     app.add_handler(CallbackQueryHandler(callbacks))
