@@ -87,6 +87,8 @@ def _load_dotenv():
 
 _load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN")
+# بخش پولی (بازار سیاه، یادگارها، پرداخت کارتی/Stars) فعلاً خاموشه. برای روشن کردنش بعداً: PAID_FEATURES=1 در .env
+PAID_FEATURES = os.getenv("PAID_FEATURES", "0").strip().lower() in ("1", "true", "yes", "on")
 PROXY_URL = os.getenv("PROXY_URL")
 DB_PATH = os.getenv("DB_PATH", "game.db")
 ADMIN_IDS = {int(x) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
@@ -127,7 +129,7 @@ ROB_PROTECT = 1800                # بعد از دزدی، قربانی تا ا�
 DUEL_TTL = 300
 DUNGEON_TTL = 1800
 SELL_RATIO = 0.5                  # فروش وسیله به چه نسبتی از قیمت خرید
-GUILD_CREATE_COST = 500           # هزینه‌ی ساخت انجمن (۰ = رایگان)
+GUILD_CREATE_COST = 500           # هزینه‌ی ساخت گیلد (۰ = رایگان)
 GUILD_MAX_MEMBERS = 30
 FLOOD_GAP = 0.7                   # حداقل فاصله‌ی بین دو دستور هر کاربر (ثانیه)
 
@@ -205,7 +207,7 @@ UNLOCK_TEXT = {
     8: "دزدی و ازدواج 💍",
     9: "سرداب (ماجراجویی مرحله‌ای)",
     10: "دوئل",
-    12: "شرط‌بندی",
+    12: "قمار (منصفانه)",
 }
 
 # متن تشویقی لول‌آپ (برای حس پیشرفت و جلوگیری از حوصله‌سررفتن)
@@ -220,7 +222,7 @@ LEVEL_UP_FLAVOR = {
     8: "عشق و دزدی... زندگی واقعی شروع شد 😏",
     9: "سرداب منتظرته. معجون یادت نره!",
     10: "دوئل‌باز شدی. قدرتت رو نشون بده.",
-    12: "شرط‌بندی باز شد. با احتیاط قمار کن!",
+    12: "قمار باز شد؛ کاملاً منصفانه، ولی با احتیاط!",
     15: "دیگه یه جنگجوی واقعی هستی. تجهیزات خفن بخر.",
     20: "اسطوره‌ها از اینجا شروع می‌شن. ادامه بده!",
     25: "پادشاهی نزدیکه. کسی جلودار تو نیست.",
@@ -281,7 +283,7 @@ ITEM_RARITY = {}    # کلید -> 🟦 نادر / 🟪 حماسی / 🟧 افس�
 
 RARITY = {1: ("⚪", "Common", "معمولی"), 2: ("🟩", "Uncommon", "غیرمعمول"), 3: ("🟦", "Rare", "کمیاب"),
           4: ("🟪", "Epic", "حماسی"), 5: ("🟧", "Legendary", "افسانه‌ای"),
-          6: ("🟥", "Mythic", "اسطوره‌ای"), 7: ("🌈", "Ultra Rare", "فوق‌کمیاب")}
+          6: ("🟥", "Mythic", "اسطوره‌ای"), 7: ("🌈", "Super Rare", "سوپر ریر")}
 TIER_OF = {v[0]: k for k, v in RARITY.items()}
 
 
@@ -486,7 +488,7 @@ ITEM_RARITY.update({"lock": "⚪", "potion": "⚪", "lock2": "🟩", "potion2": 
                     "egg1": "⚪", "egg2": "🟦", "egg3": "🟪"})
 FOUND_SELL_RATIO = 0.02   # فروش آیتم‌های پیداشده از غنیمت (جلوگیری از تورم)
 
-# ---------- v14: آیتم‌های Mythic و Ultra Rare (غیرقابل‌خرید و غیرقابل‌معامله؛ فقط از باس/صندوق افسانه‌ای/مخفی‌ها) ----------
+# ---------- v14: آیتم‌های Mythic و Super Rare (غیرقابل‌خرید و غیرقابل‌معامله؛ فقط از باس/صندوق افسانه‌ای/مخفی‌ها) ----------
 # سقف قدرت عمداً فقط کمی بالاتر از بهترین تجهیزات فعلی است تا اقتصاد و تعادل بازی نشکند:
 #   سلاح ≤ ۳۶ (فعلی ۳۰) • زره ≤ ۵۰ (فعلی ۴۴) • طلسم ≤ ۵۵ (فعلی ۵۰) • ابزار ≤ ۵۸ (فعلی ۵۵)
 ULTRA_CAPS = {"weapon": 36, "armor": 50, "charm": 55, "tool": 58}
@@ -1014,7 +1016,7 @@ ensure_columns("users", {
 })
 ensure_columns("guilds", {"wars_won": _INT0, "min_level": "INTEGER NOT NULL DEFAULT 1"})
 ensure_columns("abyss_boss_state", {"phase": "INTEGER NOT NULL DEFAULT 1", "hits": _INT0})
-# انجمن‌های قدیمی با حالت آزاد شروع می‌شوند تا عضویت قبلی‌شان ناگهان مسدود نشود.
+# گیلدهای قدیمی با حالت آزاد شروع می‌شوند تا عضویت قبلی‌شان ناگهان مسدود نشود.
 ensure_columns("guilds", {"join_mode": "TEXT NOT NULL DEFAULT 'open'"})
 ensure_columns("guild_war_member", {"donated": _INT0})
 ensure_columns("abyss_players", {"last_hit": _REAL0})
@@ -1371,7 +1373,7 @@ def grant_xp(uid, amount):
         8: "«دزدی» • «ازدواج» (با ریپلای)",
         9: "«سرداب»",
         10: "«دوئل» (با ریپلای)",
-        12: "«شرط»",
+        12: "«قمار»",
     }
     new_cmds = [cmds[lv] for lv in range(lo + 1, ln + 1) if lv in cmds]
     if new_cmds:
@@ -1527,7 +1529,7 @@ def guild_of(uid):
 
 
 def guild_bonus(uid):
-    """بونوس کار انجمن: هر ۳ عضو = ۱٪ (حداکثر ۱۰٪)."""
+    """بونوس کار گیلد: هر ۳ عضو = ۱٪ (حداکثر ۱۰٪)."""
     n = db.execute("SELECT COUNT(*) FROM guild_members WHERE guild_id="
                    "(SELECT guild_id FROM guild_members WHERE user_id=?)", (uid,)).fetchone()[0]
     return min(10, n // 3)
@@ -1600,7 +1602,7 @@ WELCOME_TEXT = (
     "━━━━━━━━━━━━━━━━━━\n"
     "🏰 شهر بسازید و پادشاهی‌تان را شکوفا کنید.\n"
     "⚔️ به دل ماجراجویی بزنید و با باس‌های سهمگین روبه‌رو شوید.\n"
-    "🛡 انجمن تشکیل دهید، متحد شوید و برای افتخار بجنگید.\n"
+    "🛡 گیلد تشکیل دهید، متحد شوید و برای افتخار بجنگید.\n"
     "🐉 غول‌های جهان را شکست دهید و غنیمت افسانه‌ای به دست آورید.\n"
     "🏆 در فصل‌ها بدرخشید و نامتان را در تالار مشاهیر ثبت کنید.\n\n"
     "🌟 <b>آغاز سفر:</b>\n"
@@ -1981,7 +1983,7 @@ async def cmd_start(update, ctx, args):
     user, msg = update.effective_user, update.message
     if not user or user.is_bot or not msg:
         return
-    if args and args[0].startswith("bm_"):
+    if PAID_FEATURES and args and args[0].startswith("bm_"):
         bits=args[0].split("_",2)
         if len(bits)==3 and bits[1].isdigit() and int(bits[1])==user.id:
             return await open_manual_relic_order(update,ctx,user.id,bits[2])
@@ -2260,7 +2262,7 @@ async def cmd_work(update, ctx, args):
             resource_gain = actual_gain
     perks = []
     if bonus:
-        perks.append(f"🏰 انجمن +{bonus}٪")
+        perks.append(f"🏰 گیلد +{bonus}٪")
     if married:
         perks.append(f"💍 همسر +{MARRY_BONUS}٪")
     if pet_c:
@@ -2420,7 +2422,8 @@ def shop_main_view(uid):
     race_name = f"{race[0]} {race[1]}" if race else "—"
     kb = [[Btn(label, f"shop:{uid}:{cat}:0")] for cat, label in CATEGORIES.items()]
     # Mythic class relics are exclusively sold in the Black Market.
-    kb.append([Btn("🕯️ بازار سیاه • یادگارهای ممنوعه", f"bm:{uid}:0")])
+    if PAID_FEATURES:
+        kb.append([Btn("🕯️ بازار سیاه • یادگارهای ممنوعه", f"bm:{uid}:0")])
     rar = "  ".join(f"{v[0]} {v[1]}" for v in RARITY.values())
     text = (f"🏪 بازار بزرگ الدوریا\n━━━━━━━━━━━━━━\n"
             f"💰 سکه‌ات: {u['coins']:,}   ⭐ لول: {level_of(u['xp'])}\n"
@@ -2438,7 +2441,7 @@ def shop_cat_view(cat, u, page=0):
     entries, hidden = [], 0
     for key, (name, c, _p, minlvl, power, desc) in sorted(ITEMS.items(), key=lambda kv: (kv[1][3], kv[1][2])):
         # Class relic expansion is black-market-exclusive; never list it in city shop.
-        if c != cat or key in HIDDEN_ITEMS or key in ELDORIA_ITEM_LORE:
+        if c != cat or key in HIDDEN_ITEMS or key in ELDORIA_ITEM_LORE or key in DROP_ONLY_ITEMS:
             continue
         if not item_usable(u, key):
             hidden += 1
@@ -2509,7 +2512,7 @@ def buy_item(uid, key):
     # Server-side guard: even forged regular-shop callbacks cannot buy relics.
     if key in ELDORIA_ITEM_LORE:
         return False, "🕯️ این یادگار فقط از بازار سیاه قابل خرید است."
-    if key not in ITEMS or key in HIDDEN_ITEMS:
+    if key not in ITEMS or key in HIDDEN_ITEMS or key in DROP_ONLY_ITEMS:
         return False, "🚫 این وسیله نامعتبره."
     name, cat, _, minlvl, power, _ = ITEMS[key]
     with tx():
@@ -2594,6 +2597,8 @@ def black_market_card_price_toman(key):
 
 async def open_manual_relic_order(update, ctx, uid, key):
     msg = update.effective_message
+    if not PAID_FEATURES:
+        return await msg.reply_text("این بخش فعلاً غیرفعاله.")
     if not CARD_NUMBER or len(CARD_NUMBER) != 16 or not CARD_HOLDER:
         return await msg.reply_text("⚠️ پرداخت کارت‌به‌کارت هنوز تنظیم نشده. مدیر باید CARD_NUMBER و CARD_HOLDER را در فایل .env وارد کند.")
     if not ADMIN_IDS:
@@ -2620,6 +2625,8 @@ async def open_manual_relic_order(update, ctx, uid, key):
 
 
 async def handle_manual_receipt(update, ctx):
+    if not PAID_FEATURES:
+        return False
     msg, user = update.effective_message, update.effective_user
     if not msg or not user or msg.chat.type != "private" or is_admin(user.id):
         return False
@@ -2665,6 +2672,8 @@ async def manual_order_admin_callback(update, ctx):
     q=update.callback_query
     if not q:
         return
+    if not PAID_FEATURES:
+        return await q.answer("این بخش فعلاً غیرفعاله.", show_alert=True)
     if not q.data or not is_admin(q.from_user.id):
         return await q.answer("فقط مدیر مجاز است.", show_alert=True)
     if ":" not in q.data:
@@ -2770,6 +2779,8 @@ def buy_black_market_item(uid,key):
 
 async def cb_black_market(update,ctx):
     q=update.callback_query
+    if not PAID_FEATURES:
+        return await q.answer("این بخش فعلاً غیرفعاله.", show_alert=True)
     parts=(q.data or "").split(":")
     if not parts or len(parts)<2 or not parts[1].isdigit() or not await _own_panel(q,int(parts[1])):
         return
@@ -5664,7 +5675,7 @@ TUTORIAL = [  # (کلید، ایموجی، عنوان، راهنما، آمار�
     ("t_bag", "🎒", "کوله‌پشتی قهرمان", "«وضعیت قهرمان» رو بزن و دکمه‌ی کوله‌پشتی رو باز کن", "bagseen", 1, ("coins", 300)),
     ("t_lvl3", "⭐", "لول ۳", "XP جمع کن تا به لول ۳ برسی", "level", 3, ("item", "egg1")),
     ("t_pet", "🐣", "اولین همراه", "«همراه» رو بزن؛ تخم رو جوجه‌کشی کن و بشکن", "hatched", 1, ("coins", 800)),
-    ("t_wheel", "🎰", "چرخ شانس", "بنویس «چرخ»", "spins", 1, ("coins", 600)),
+    ("t_wheel", "🗡", "اولین شکار", "بنویس «شکار» و یه هیولا بزن", "kills", 1, ("coins", 600)),
     ("t_medal", "🏅", "اولین مدال", "کار کن تا مدال بگیری؛ «مدال‌ها» رو ببین", "medals", 1, ("coins", 500)),
     ("t_lvl5", "🌟", "لول ۵", "به لول ۵ برس؛ بازار و آهنگری باز می‌شن!", "level", 5, ("both", (3000, "potion2"))),
 ]
@@ -5976,7 +5987,7 @@ TIPS = [
     "«فال» روزانه یه بونوس ۲۴ ساعته بهت می‌ده 🔮",
     "گاهی صندوق گنج وسط گروه ظاهر می‌شه؛ اولین نفر باش! 🎁",
     "با «ازدواج» (از لول ۸) ۵٪ سکه‌ی کار بیشتر می‌گیری 💍",
-    "«چرخ» هر ۲۰ ساعت یه بار رایگانه 🎰",
+    "«شکار» هیولا بزن و دراپ بگیر 🗡",
     "مدال‌ها جایزه‌ی سکه دارن؛ «مدال‌ها» رو ببین ببین به کدوم نزدیکی 🏅",
     "قبل از دوئل زره و سلاحت رو چک کن؛ قدرت رزمی توی «وضعیت قهرمان» هست ⚔️",
     "«سرداب» (از لول ۹) چالش مرحله‌ایه؛ معجون بزرگ جونت رو نجات می‌ده 🧪",
@@ -6013,7 +6024,7 @@ def digest_text(chat_id):
         total = db.execute("SELECT COUNT(*) FROM chats WHERE score>0").fetchone()[0]
         lines.append(f"🏘 رتبه‌ی گروه شما: {fa(rank)} از {fa(total)} ({c['score']:,} امتیاز)")
     lines += ["", f"💡 نکته‌ی امروز: {TIPS[tehran_day(now) % len(TIPS)]}", "",
-              "🎁 «جایزه» • 🎰 «چرخ» • 🔮 «فال» رو یادت نره!"]
+              "🎁 «جایزه» • 🗡 «شکار» • 🔮 «فال» رو یادت نره!"]
     return "\n".join(lines)
 
 
@@ -6118,18 +6129,18 @@ PROFILE_COMMANDS = [
     ("start", "شروع و ساخت شخصیت 🎭"), ("tutorial", "ماموریت‌های شروع و جایزه‌ها 🧭"),
     ("help", "راهنمای کامل بازی 📖"), ("status", "وضعیت قهرمان (دو صفحه) 📜"), ("guide", "راهنمای الدوریا 📖"),
     ("race", "نژاد قهرمان 🧬"), ("herocode", "کد قهرمان 🆔"), ("explore", "اکتشاف و مأموریت‌ها 🧭"),
-    ("fame", "برترین‌های شهرت 🌠"), ("arena", "آرنای هفتگی 🏟"), ("guildwar", "جنگ انجمن‌ها 🏰"),
-    ("guild", "اطلاعات انجمن 🏰"), ("guilds", "فهرست انجمن‌ها 🏆"),
-    ("guildminlevel", "تنظیم حداقل لول انجمن"), ("guildinvite", "دعوت عضو به انجمن"),
-    ("guildinvites", "دعوت‌های دریافتی انجمن"), ("acceptguildinvite", "پذیرش دعوت انجمن"),
-    ("rejectguildinvite", "رد دعوت انجمن"), ("guildrename", "تغییر نام انجمن"),
-    ("guilddesc", "تنظیم معرفی انجمن"), ("guilddeputy", "تعیین معاون انجمن"),
-    ("guildkick", "اخراج عضو انجمن"), ("guildtransfer", "انتقال رهبری انجمن"),
+    ("fame", "برترین‌های شهرت 🌠"), ("arena", "آرنای هفتگی 🏟"), ("guildwar", "جنگ گیلدها 🏰"),
+    ("guild", "اطلاعات گیلد 🏰"), ("guilds", "فهرست گیلدها 🏆"),
+    ("guildminlevel", "تنظیم حداقل لول گیلد"), ("guildinvite", "دعوت عضو به گیلد"),
+    ("guildinvites", "دعوت‌های دریافتی گیلد"), ("acceptguildinvite", "پذیرش دعوت گیلد"),
+    ("rejectguildinvite", "رد دعوت گیلد"), ("guildrename", "تغییر نام گیلد"),
+    ("guilddesc", "تنظیم معرفی گیلد"), ("guilddeputy", "تعیین معاون گیلد"),
+    ("guildkick", "اخراج عضو گیلد"), ("guildtransfer", "انتقال رهبری گیلد"),
     ("rebirth", "تولد دوباره ✨"), ("vitrine", "ویترین 🛍"), ("skill", "مهارت کلاس ⚡"),
     ("remind", "یادآوری 🔔"), ("event", "رویدادها 🎪"),
     ("profilecard", "کارت تصویری قهرمان 🖼"), ("achievements", "تالار مدال‌ها و افتخارات 🏅"),
     ("work", "کار کن و سکه بگیر 🔨"), ("adventure", "ماجراجویی و غنیمت 🗺"),
-    ("daily", "جایزه‌ی روزانه 🎁"), ("wheel", "چرخ شانس 🎰"), ("fal", "فال امروز 🔮"),
+    ("daily", "جایزه‌ی روزانه 🎁"), ("wheel", "قمار 🎰"), ("fal", "فال امروز 🔮"),
     ("pet", "همراه تو 🐾"), ("eggs", "تخم و جوجه‌کشی 🥚"),
     ("boss", "غول گروه 🐉"), ("attack", "حمله به غول ⚔️"),
     ("worldboss", "غول جهانی 🌍"), ("worldhit", "حمله به غول جهانی 💥"),
@@ -6147,7 +6158,7 @@ def build_profile_commands():
 def profile_description():
     text = ("⚔️ سرزمین ماجراجویی!\n"
             "شخصیتت رو بساز، کار کن، غول بکش، همراه بپرور، ازدواج کن و توی فصل‌های ماهانه قهرمان شو.\n\n"
-            "🐉 غول جهانی • 🏪 بازار • ⚒ آهنگری • 🐾 همراه • 🎰 چرخ شانس • 🎁 صندوق گنج\n\n"
+            "🐉 غول جهانی • 🏪 بازار • ⚒ آهنگری • 🐾 همراه • 🎰 قمار • 🎁 صندوق گنج\n\n"
             "👇 START رو بزن و «سرآغاز» رو بخون تا ماموریت‌های شروع و جایزه‌هاش رو بگیری.\n"
             "ربات رو به گروهت اضافه کن تا همه با هم بازی کنید!")
     ch = os.getenv("BOT_CHANNEL", "").strip()
@@ -6370,12 +6381,12 @@ ACHS = [  # (کلید، ایموجی، اسم، توضیح، آمار، هدف،
     ("streak1", "🔥", "وفادار", "۷ روز پشت‌سرهم جایزه‌ی روزانه بگیر", "streak", 7, 700),
     ("streak2", "🌋", "فداکار", "۳۰ روز پشت‌سرهم جایزه‌ی روزانه بگیر", "streak", 30, 5000),
     ("love", "💍", "دل‌داده", "ازدواج کن", "married", 1, 1000),
-    ("guild", "🏰", "هم‌پیمان", "عضو یه انجمن بشو", "guild", 1, 500),
+    ("guild", "🏰", "هم‌پیمان", "عضو یه گیلد بشو", "guild", 1, 500),
     ("coll1", "🎒", "جمع‌کننده", "۵ وسیله‌ی مختلف داشته باش", "items", 5, 800),
     ("coll2", "🧰", "گنج‌دار", "۱۵ وسیله‌ی مختلف داشته باش", "items", 15, 4000),
     ("legend", "🟧", "صاحب افسانه", "یه وسیله‌ی افسانه‌ای 🟧 داشته باش", "legend", 1, 3000),
-    ("spin1", "🎡", "بخت‌آزما", "۱۰ بار چرخ شانس بچرخون", "spins", 10, 800),
-    ("spin2", "🎰", "قمارباز", "۵۰ بار چرخ شانس بچرخون", "spins", 50, 4000),
+    ("spin1", "🎡", "بخت‌آزما", "۱۰ بار قمار کن (از لول ۱۲)", "spins", 10, 800),
+    ("spin2", "🎰", "قمارباز", "۵۰ بار قمار کن (از لول ۱۲)", "spins", 50, 4000),
     ("forge1", "⚒", "آهنگر ماهر", "یه وسیله رو به +۵ برسون", "maxplus", 5, 2000),
     ("forge2", "🔥", "استاد آهنگر", "یه وسیله رو به +۱۰ برسون", "maxplus", 10, 10000),
     ("trade1", "🏷", "فروشنده", "یه وسیله توی بازار بفروش", "sales", 1, 500),
@@ -6447,7 +6458,7 @@ def _ach_stats_base(u):
             "wealth": u["coins"] + (bal["amount"] if bal else 0), "streak": u["streak"],
             "married": 1 if spouse_of(uid) else 0, "guild": 1 if guild_of(uid) else 0,
             "items": len(have), "legend": 1 if any(ITEM_RARITY.get(k) == "🟧" for k in have) else 0,
-            "spins": u["wheel_spins"],
+            "spins": u["wheel_spins"], "kills": (db.execute("SELECT kills FROM ga_rank WHERE user_id=?", (uid,)).fetchone() or [0])[0],
             "maxplus": db.execute("SELECT COALESCE(MAX(plus), 0) FROM item_plus WHERE user_id=?", (uid,)).fetchone()[0],
             "sales": u["market_sales"],
             "champ": 1 if db.execute("SELECT 1 FROM season_titles WHERE user_id=?", (uid,)).fetchone() else 0,
@@ -6797,7 +6808,7 @@ async def spawn_boss(ctx, chat_id, force=False):
         return False
     n = max(2, min(len(rows), 25))
     avg = sum(level_of(r["xp"]) for r in rows) / len(rows) if rows else 5
-    name, emoji, mult = random.choice(BOSSES)
+    name, emoji, mult = pick_boss(avg)
     hp = int(n * (300 + 70 * avg) * mult)
     now = time.time()
     db.execute("INSERT OR REPLACE INTO bosses(chat_id, name, emoji, max_hp, hp, spawned, expires) "
@@ -7297,7 +7308,7 @@ async def cmd_del_sticker(update, ctx, args):
     await update.message.reply_text(f"🗑 {cur.rowcount} استیکر حذف شد.")
 
 
-# ============================== انجمن ==============================
+# ============================== گیلد ==============================
 def guild_count(gid):
     return db.execute("SELECT COUNT(*) FROM guild_members WHERE guild_id=?", (gid,)).fetchone()[0]
 
@@ -7313,20 +7324,24 @@ def guild_owner_row(gid):
 
 
 @command("ساخت انجمن", "newguild", args=True)
+@command("ساخت گیلد", "newguild", args=True)
 async def cmd_guild_create(update, ctx, args):
     name = re.sub(r"\s+", " ", " ".join(args)).strip()
     if not GUILD_NAME_RE.fullmatch(name):
         return await update.message.reply_text(
-            "نام انجمن باید ۳ تا ۲۴ حرف (فارسی/انگلیسی/عدد) باشه.\nمثال: ساخت انجمن نگهبانان شب")
+            "نام گیلد باید ۳ تا ۲۴ حرف (فارسی/انگلیسی/عدد) باشه.\nمثال: ساخت گیلد نگهبانان شب")
     uid = update.effective_user.id
+    _gu = user_by_id(uid)
+    if not is_admin(uid) and (not _gu or level_of(_gu["xp"]) < GUILD_CREATE_LEVEL):
+        return await update.message.reply_text(f"🏯 ساخت گیلد سفارشی از لول {GUILD_CREATE_LEVEL} باز می‌شه.")
     try:
         with tx():
             if guild_of(uid):
-                raise _Early(update.message.reply_text("قبل از ساخت انجمن باید از انجمن فعلی خارج بشی."))
+                raise _Early(update.message.reply_text("قبل از ساخت گیلد باید از گیلد فعلی خارج بشی."))
             if db.execute("SELECT 1 FROM guilds WHERE name=? COLLATE NOCASE", (name,)).fetchone():
-                raise _Early(update.message.reply_text("این نام انجمن قبلاً انتخاب شده."))
+                raise _Early(update.message.reply_text("این نام گیلد قبلاً انتخاب شده."))
             if GUILD_CREATE_COST and not spend(uid, GUILD_CREATE_COST):
-                raise _Early(update.message.reply_text(f"ساخت انجمن {GUILD_CREATE_COST:,} سکه هزینه داره."))
+                raise _Early(update.message.reply_text(f"ساخت گیلد {GUILD_CREATE_COST:,} سکه هزینه داره."))
             gid = db.execute("INSERT INTO guilds(name, owner_id, created, min_level, join_mode) VALUES(?,?,?,1,'request')",
                              (name, uid, time.time())).lastrowid
             db.execute("INSERT INTO guild_members(user_id, guild_id, role, joined) VALUES(?,?,?,?)",
@@ -7334,36 +7349,36 @@ async def cmd_guild_create(update, ctx, args):
     except _Early as _e:
         return await _e.coro
     await update.message.reply_text(
-        f"🏰 انجمن «{name}» ساخته شد!\nشناسه: {gid}\n\n"
-        "👑 تو رهبر انجمنی. برای مدیریت از این دستورها استفاده کن:\n"
-        "• حداقل لول 10\n• معرفی انجمن متن\n• نام انجمن نام‌جدید\n"
-        "• روی پیام بازیکن ریپلای کن و «دعوت انجمن» بزن.")
+        f"🏰 گیلد «{name}» ساخته شد!\nشناسه: {gid}\n\n"
+        "👑 تو رهبر گیلدی. برای مدیریت از این دستورها استفاده کن:\n"
+        "• حداقل لول 10\n• معرفی گیلد متن\n• نام گیلد نام‌جدید\n"
+        "• روی پیام بازیکن ریپلای کن و «دعوت گیلد» بزن.")
 
 
 @command("عضویت", "joinguild", args=True)
 async def cmd_guild_join(update, ctx, args):
     gid = parse_int(args[0]) if args else None
     if gid is None:
-        return await update.message.reply_text("مثال: عضویت 12\nشناسه‌ی انجمن را از فهرست انجمن‌ها انتخاب کن.")
+        return await update.message.reply_text("مثال: عضویت 12\nشناسه‌ی گیلد را از فهرست گیلدها انتخاب کن.")
     uid = update.effective_user.id
     try:
         with tx():
             if guild_of(uid):
-                raise _Early(update.message.reply_text("🛡️ تو عضو یک انجمن هستی؛ ابتدا «ترک انجمن» رو بزن."))
+                raise _Early(update.message.reply_text("🛡️ تو عضو یک گیلد هستی؛ ابتدا «ترک گیلد» رو بزن."))
             g = db.execute("SELECT * FROM guilds WHERE id=?", (gid,)).fetchone()
             if not g:
-                raise _Early(update.message.reply_text("این انجمن در نقشه‌ی الدوریا پیدا نشد."))
+                raise _Early(update.message.reply_text("این گیلد در نقشه‌ی الدوریا پیدا نشد."))
             u = user_by_id(uid)
             if not has_char(u) or is_banned(uid):
-                raise _Early(update.message.reply_text("برای عضویت در انجمن باید شخصیت فعال داشته باشی."))
+                raise _Early(update.message.reply_text("برای عضویت در گیلد باید شخصیت فعال داشته باشی."))
             lvl = level_of(u["xp"])
             if lvl < int(g["min_level"] or 1):
-                raise _Early(update.message.reply_text(f"🔒 دروازه‌ی این انجمن از لول {g['min_level']} باز می‌شه؛ لول تو {lvl} است."))
+                raise _Early(update.message.reply_text(f"🔒 دروازه‌ی این گیلد از لول {g['min_level']} باز می‌شه؛ لول تو {lvl} است."))
             if guild_count(gid) >= GUILD_MAX_MEMBERS:
-                raise _Early(update.message.reply_text("🚪 ظرفیت انجمن تکمیل شده؛ شاید در فصل بعد جایی باز شود."))
+                raise _Early(update.message.reply_text("🚪 ظرفیت گیلد تکمیل شده؛ شاید در فصل بعد جایی باز شود."))
             mode = g["join_mode"] if "join_mode" in g.keys() else "open"
             if mode == "closed":
-                raise _Early(update.message.reply_text("🔒 دروازه‌های این انجمن فعلاً بسته است."))
+                raise _Early(update.message.reply_text("🔒 دروازه‌های این گیلد فعلاً بسته است."))
             if mode == "open":
                 db.execute("INSERT INTO guild_members(user_id,guild_id,role,joined) VALUES(?,?,?,?)", (uid,gid,"member",time.time()))
                 db.execute("DELETE FROM guild_requests WHERE guild_id=? AND user_id=?", (gid,uid))
@@ -7376,15 +7391,16 @@ async def cmd_guild_join(update, ctx, args):
     except _Early as e:
         return await e.coro
     if direct:
-        notify(g["owner_id"], f"🎉 {u['name']} به انجمن «{g['name']}» پیوست.")
-        return await update.message.reply_text(f"🎉 به انجمن «{g['name']}» خوش آمدی!\nاز امروز، پرچم این انجمن بخشی از افتخار توست.")
+        notify(g["owner_id"], f"🎉 {u['name']} به گیلد «{g['name']}» پیوست.")
+        return await update.message.reply_text(f"🎉 به گیلد «{g['name']}» خوش آمدی!\nاز امروز، پرچم این گیلد بخشی از افتخار توست.")
     managers = db.execute("SELECT user_id FROM guild_members WHERE guild_id=? AND role IN ('owner','deputy')", (gid,)).fetchall()
     for manager in managers:
-        notify(manager["user_id"], f"📨 {u['name']} برای ورود به انجمن «{g['name']}» درخواست فرستاد. برای بررسی بنویس: درخواست‌های انجمن")
-    await update.message.reply_text(f"📨 <b>درخواستت به تالار فرماندهی رسید!</b>\n\nرهبر یا معاون انجمن «{html.escape(g['name'])}» درخواستت رو بررسی می‌کنه.\nتا اعلام نتیجه، درخواستت در وضعیت انتظار می‌مونه.", parse_mode="HTML")
+        notify(manager["user_id"], f"📨 {u['name']} برای ورود به گیلد «{g['name']}» درخواست فرستاد. برای بررسی بنویس: درخواست‌های گیلد")
+    await update.message.reply_text(f"📨 <b>درخواستت به تالار فرماندهی رسید!</b>\n\nرهبر یا معاون گیلد «{html.escape(g['name'])}» درخواستت رو بررسی می‌کنه.\nتا اعلام نتیجه، درخواستت در وضعیت انتظار می‌مونه.", parse_mode="HTML")
 
 
 @command("لغو درخواست انجمن", "لغو درخواست عضویت", "cancelguildrequest")
+@command("لغو درخواست گیلد", "لغو درخواست عضویت", "cancelguildrequest")
 async def cmd_guild_request_cancel(update, ctx, args):
     uid = update.effective_user.id
     cur = db.execute("UPDATE guild_requests SET status='cancelled',decided=? WHERE user_id=? AND status='pending'", (time.time(),uid))
@@ -7395,10 +7411,11 @@ async def cmd_guild_request_cancel(update, ctx, args):
 
 
 @command("حالت عضویت", "حالت انجمن", "guildmode", args=True)
+@command("حالت عضویت", "حالت گیلد", "guildmode", args=True)
 async def cmd_guild_mode(update, ctx, args):
     m = guild_of(update.effective_user.id)
     if not m or m["role"] != "owner":
-        return await update.message.reply_text("🔒 فقط رهبر انجمن می‌تونه دروازه‌های عضویت رو تنظیم کنه.")
+        return await update.message.reply_text("🔒 فقط رهبر گیلد می‌تونه دروازه‌های عضویت رو تنظیم کنه.")
     if not args:
         return await update.message.reply_text("حالت‌ها: آزاد | درخواستی | بسته\nنمونه: حالت عضویت درخواستی")
     raw = args[0].strip()
@@ -7407,10 +7424,11 @@ async def cmd_guild_mode(update, ctx, args):
         return await update.message.reply_text("حالت نامعتبره. یکی از این‌ها رو انتخاب کن: آزاد، درخواستی، بسته.")
     db.execute("UPDATE guilds SET join_mode=? WHERE id=?", (modes[raw],m["id"]))
     label = {"open":"آزاد", "request":"با تأیید رهبر/معاون", "closed":"بسته"}[modes[raw]]
-    await update.message.reply_text(f"🚪 دروازه‌های انجمن روی حالت «{label}» تنظیم شد.")
+    await update.message.reply_text(f"🚪 دروازه‌های گیلد روی حالت «{label}» تنظیم شد.")
 
 
 @command("درخواست‌های انجمن", "درخواست‌های عضویت", "guildrequests")
+@command("درخواست‌های گیلد", "درخواست‌های عضویت", "guildrequests")
 async def cmd_guild_requests(update, ctx, args):
     m = guild_of(update.effective_user.id)
     if not m or m["role"] not in ("owner", "deputy"):
@@ -7418,7 +7436,7 @@ async def cmd_guild_requests(update, ctx, args):
     rows = db.execute("SELECT r.id,r.user_id,r.created,u.name,u.xp FROM guild_requests r JOIN users u ON u.id=r.user_id WHERE r.guild_id=? AND r.status='pending' ORDER BY r.created LIMIT 15", (m["id"],)).fetchall()
     if not rows:
         return await update.message.reply_text("📭 فعلاً هیچ درخواست در انتظاری وجود نداره.")
-    lines = [f"📨 <b>درخواست‌های انجمن {html.escape(m['name'])}</b>", "━━━━━━━━━━━━━━━━━━"]
+    lines = [f"📨 <b>درخواست‌های گیلد {html.escape(m['name'])}</b>", "━━━━━━━━━━━━━━━━━━"]
     buttons=[]
     for r in rows:
         lines.append(f"👤 <b>{html.escape(r['name'])}</b> — لول {level_of(r['xp'])}\nشناسه: <code>{r['user_id']}</code>")
@@ -7447,9 +7465,9 @@ async def cb_guild_request(update, ctx):
                     result, detail = "invalid", "این بازیکن دیگه واجد شرایط عضویت نیست."
                 elif guild_of(r["user_id"]):
                     db.execute("UPDATE guild_requests SET status='cancelled',decided=? WHERE id=?", (time.time(), rid))
-                    result, detail = "invalid", "بازیکن اکنون عضو انجمن دیگری است."
+                    result, detail = "invalid", "بازیکن اکنون عضو گیلد دیگری است."
                 elif level_of(u["xp"]) < int(g["min_level"] or 1) or guild_count(m["id"]) >= GUILD_MAX_MEMBERS:
-                    result, detail = "invalid", "شرایط ورود تغییر کرده؛ سطح یا ظرفیت انجمن کافی نیست."
+                    result, detail = "invalid", "شرایط ورود تغییر کرده؛ سطح یا ظرفیت گیلد کافی نیست."
                 else:
                     db.execute("INSERT INTO guild_members(user_id,guild_id,role,joined) VALUES(?,?,?,?)", (r["user_id"], m["id"], "member", time.time()))
                     db.execute("UPDATE guild_requests SET status='accepted',decided=? WHERE id=?", (time.time(), rid))
@@ -7462,11 +7480,11 @@ async def cb_guild_request(update, ctx):
     if result == "invalid":
         return await q.answer(detail, show_alert=True)
     if result == "accepted":
-        notify(r["user_id"], f"🎉 درخواستت برای عضویت در انجمن «{g['name']}» پذیرفته شد!")
+        notify(r["user_id"], f"🎉 درخواستت برای عضویت در گیلد «{g['name']}» پذیرفته شد!")
         await q.answer("درخواست پذیرفته شد.")
-        await safe_edit(q, f"✅ {html.escape(u['name'])} به انجمن «{html.escape(g['name'])}» پیوست.")
+        await safe_edit(q, f"✅ {html.escape(u['name'])} به گیلد «{html.escape(g['name'])}» پیوست.")
     else:
-        notify(r["user_id"], f"📜 درخواست عضویتت در انجمن «{g['name']}» رد شد. می‌تونی انجمن دیگری رو انتخاب کنی.")
+        notify(r["user_id"], f"📜 درخواست عضویتت در گیلد «{g['name']}» رد شد. می‌تونی گیلد دیگری رو انتخاب کنی.")
         await q.answer("درخواست رد شد.")
         await safe_edit(q, f"❌ درخواست {html.escape(u['name'])} رد شد.")
 
@@ -7476,30 +7494,31 @@ async def cmd_guild_min_level(update, ctx, args):
     uid = update.effective_user.id
     member = guild_of(uid)
     if not member:
-        return await update.message.reply_text("برای تنظیم حداقل لول باید عضو انجمن باشی.")
+        return await update.message.reply_text("برای تنظیم حداقل لول باید عضو گیلد باشی.")
     if member["role"] != "owner":
-        return await update.message.reply_text("🔒 فقط رهبر انجمن می‌تونه حداقل لول ورود رو تغییر بده.")
+        return await update.message.reply_text("🔒 فقط رهبر گیلد می‌تونه حداقل لول ورود رو تغییر بده.")
     value = parse_int(args[0]) if args else None
     if value is None or not 1 <= value <= LEVEL_CAP:
         return await update.message.reply_text(f"مثال: حداقل لول 10\nعدد باید بین ۱ تا {LEVEL_CAP} باشه.")
     db.execute("UPDATE guilds SET min_level=? WHERE id=?", (value, member["id"]))
     await update.message.reply_text(
-        f"🔐 حداقل لول ورود انجمن روی {value} تنظیم شد.\n"
+        f"🔐 حداقل لول ورود گیلد روی {value} تنظیم شد.\n"
         "از این به بعد عضویت مستقیم و پذیرش دعوت فقط برای بازیکنان واجد شرایط ممکنه.\n"
         "اعضای فعلی با تغییر این تنظیم اخراج نمی‌شن.")
 
 
 @command("دعوت انجمن", "guildinvite")
+@command("دعوت گیلد", "guildinvite")
 async def cmd_guild_invite(update, ctx, args):
     msg = update.message
     uid = update.effective_user.id
     member = guild_of(uid)
     if not member:
-        return await msg.reply_text("برای دعوت بازیکن باید عضو انجمن باشی.")
+        return await msg.reply_text("برای دعوت بازیکن باید عضو گیلد باشی.")
     if member["role"] not in ("owner", "deputy"):
-        return await msg.reply_text("🔒 فقط رهبر یا معاون انجمن می‌تونه عضو جدید دعوت کنه.")
+        return await msg.reply_text("🔒 فقط رهبر یا معاون گیلد می‌تونه عضو جدید دعوت کنه.")
     if not msg.reply_to_message or not msg.reply_to_message.from_user:
-        return await msg.reply_text("برای دعوت، روی پیام بازیکن موردنظر ریپلای کن و بنویس: دعوت انجمن")
+        return await msg.reply_text("برای دعوت، روی پیام بازیکن موردنظر ریپلای کن و بنویس: دعوت گیلد")
     target = msg.reply_to_message.from_user
     if target.is_bot or target.id == uid:
         return await msg.reply_text("این بازیکن رو نمی‌تونی دعوت کنی.")
@@ -7508,15 +7527,15 @@ async def cmd_guild_invite(update, ctx, args):
         return await msg.reply_text("این بازیکن هنوز شخصیت فعال نداره یا امکان بازی براش بسته شده.")
     g = guild_owner_row(member["id"])
     if g["join_mode"] == "closed":
-        return await msg.reply_text("🔒 دروازه‌های انجمن بسته است؛ ابتدا حالت عضویت را تغییر بده.")
+        return await msg.reply_text("🔒 دروازه‌های گیلد بسته است؛ ابتدا حالت عضویت را تغییر بده.")
     if guild_of(target.id):
-        return await msg.reply_text("این بازیکن در حال حاضر عضو یک انجمن دیگه‌ست.")
+        return await msg.reply_text("این بازیکن در حال حاضر عضو یک گیلد دیگه‌ست.")
     target_level = level_of(tu["xp"])
     if target_level < int(g["min_level"] or 1):
         return await msg.reply_text(
-            f"این بازیکن لول {target_level} داره، اما حداقل لول انجمن {g['min_level']} است.")
+            f"این بازیکن لول {target_level} داره، اما حداقل لول گیلد {g['min_level']} است.")
     if guild_count(g["id"]) >= GUILD_MAX_MEMBERS:
-        return await msg.reply_text("ظرفیت انجمن تکمیله؛ اول باید جا باز بشه.")
+        return await msg.reply_text("ظرفیت گیلد تکمیله؛ اول باید جا باز بشه.")
     now = time.time()
     db.execute("UPDATE guild_invites SET status='expired' WHERE status='pending' AND expires<=?", (now,))
     existing = db.execute(
@@ -7527,9 +7546,9 @@ async def cmd_guild_invite(update, ctx, args):
     rid = db.execute(
         "INSERT INTO guild_invites(guild_id, inviter_id, invitee_id, status, created, expires) "
         "VALUES(?,?,?,'pending',?,?)", (g["id"], uid, target.id, now, now + 48 * 3600)).lastrowid
-    invite_text = (f"🏰 دعوت‌نامه انجمن\nانجمن: «{g['name']}» (شناسه {g['id']})\n"
+    invite_text = (f"🏰 دعوت‌نامه گیلد\nگیلد: «{g['name']}» (شناسه {g['id']})\n"
                    f"دعوت‌کننده: {uname(uid)}\nحداقل لول: {g['min_level']}\n"
-                   f"شناسه دعوت: {rid}\n\nبرای بررسی: دعوت‌های انجمن\n"
+                   f"شناسه دعوت: {rid}\n\nبرای بررسی: دعوت‌های گیلد\n"
                    f"برای قبول: قبول دعوت {rid}\nبرای رد: رد دعوت {rid}\n⏳ اعتبار دعوت: ۴۸ ساعت")
     try:
         await ctx.bot.send_message(target.id, invite_text)
@@ -7542,6 +7561,7 @@ async def cmd_guild_invite(update, ctx, args):
 
 
 @command("دعوت‌های انجمن", "دعوت های انجمن", "guildinvites")
+@command("دعوت‌های گیلد", "دعوت های گیلد", "guildinvites")
 async def cmd_guild_invites(update, ctx, args):
     uid = update.effective_user.id
     now = time.time()
@@ -7553,7 +7573,7 @@ async def cmd_guild_invites(update, ctx, args):
         (uid, now)).fetchall()
     if not rows:
         return await update.message.reply_text("📭 دعوت‌نامه‌ی فعالی نداری.")
-    lines = ["📨 دعوت‌نامه‌های انجمن", "━━━━━━━━━━━━━━"]
+    lines = ["📨 دعوت‌نامه‌های گیلد", "━━━━━━━━━━━━━━"]
     for r in rows:
         lines.append(f"🏰 {r['name']}\nاز طرف: {r['inviter']}\nشناسه: {r['id']} | مهلت: {fmt_time(r['expires']-now)}")
         lines.append(f"قبول: قبول دعوت {r['id']} | رد: رد دعوت {r['id']}")
@@ -7576,22 +7596,22 @@ async def cmd_guild_invite_accept(update, ctx, args):
             db.execute("UPDATE guild_invites SET status='expired' WHERE id=?", (rid,))
             early_message = "⏳ مهلت این دعوت تموم شده."
         elif guild_of(uid):
-            early_message = "برای قبول دعوت باید اول از انجمن فعلی خارج بشی."
+            early_message = "برای قبول دعوت باید اول از گیلد فعلی خارج بشی."
         else:
             g = db.execute("SELECT * FROM guilds WHERE id=?", (inv["guild_id"],)).fetchone()
             if not g:
                 db.execute("UPDATE guild_invites SET status='expired' WHERE id=?", (rid,))
-                early_message = "این انجمن دیگه وجود نداره."
+                early_message = "این گیلد دیگه وجود نداره."
             elif g["join_mode"] == "closed":
-                early_message = "🔒 دروازه‌های این انجمن بسته شده و فعلاً عضو جدید نمی‌پذیره."
+                early_message = "🔒 دروازه‌های این گیلد بسته شده و فعلاً عضو جدید نمی‌پذیره."
             else:
                 u = user_by_id(uid)
                 if not has_char(u) or is_banned(uid):
                     early_message = "برای پیوستن باید شخصیت فعال داشته باشی."
                 elif level_of(u["xp"]) < int(g["min_level"] or 1):
-                    early_message = f"🔒 حداقل لول این انجمن {g['min_level']} است؛ لول فعلی تو {level_of(u['xp'])} است."
+                    early_message = f"🔒 حداقل لول این گیلد {g['min_level']} است؛ لول فعلی تو {level_of(u['xp'])} است."
                 elif guild_count(g["id"]) >= GUILD_MAX_MEMBERS:
-                    early_message = "ظرفیت این انجمن تکمیل شده."
+                    early_message = "ظرفیت این گیلد تکمیل شده."
                 else:
                     db.execute("INSERT INTO guild_members(user_id, guild_id, role, joined) VALUES(?,?, 'member', ?)",
                                (uid, g["id"], time.time()))
@@ -7600,8 +7620,8 @@ async def cmd_guild_invite_accept(update, ctx, args):
                                (uid, rid))
     if early_message:
         return await update.message.reply_text(early_message)
-    notify(inv["inviter_id"], f"✅ {uname(uid)} دعوت انجمن «{g['name']}» رو قبول کرد و عضو شد.")
-    await update.message.reply_text(f"🎉 به انجمن «{g['name']}» پیوستی!")
+    notify(inv["inviter_id"], f"✅ {uname(uid)} دعوت گیلد «{g['name']}» رو قبول کرد و عضو شد.")
+    await update.message.reply_text(f"🎉 به گیلد «{g['name']}» پیوستی!")
 
 
 @command("رد دعوت", "rejectguildinvite", args=True)
@@ -7618,68 +7638,72 @@ async def cmd_guild_invite_reject(update, ctx, args):
     inv = db.execute("SELECT inviter_id, guild_id FROM guild_invites WHERE id=?", (rid,)).fetchone()
     g = guild_owner_row(inv["guild_id"]) if inv else None
     if inv:
-        notify(inv["inviter_id"], f"📭 دعوت انجمن{(' «'+g['name']+'»') if g else ''} توسط بازیکن رد شد.")
+        notify(inv["inviter_id"], f"📭 دعوت گیلد{(' «'+g['name']+'»') if g else ''} توسط بازیکن رد شد.")
     await update.message.reply_text("دعوت‌نامه رد شد.")
 
 
 @command("معرفی انجمن", "guilddesc", args=True)
+@command("معرفی گیلد", "guilddesc", args=True)
 async def cmd_guild_description(update, ctx, args):
     uid = update.effective_user.id
     member = guild_of(uid)
     if not member:
-        return await update.message.reply_text("عضو هیچ انجمنی نیستی.")
+        return await update.message.reply_text("عضو هیچ گیلدی نیستی.")
     if member["role"] != "owner":
-        return await update.message.reply_text("فقط رهبر انجمن می‌تونه معرفی رو تغییر بده.")
+        return await update.message.reply_text("فقط رهبر گیلد می‌تونه معرفی رو تغییر بده.")
     desc = " ".join(args).strip()
     if not desc or len(desc) > 180:
-        return await update.message.reply_text("معرفی باید بین ۱ تا ۱۸۰ نویسه باشه.\nمثال: معرفی انجمن گروهی برای قهرمانان شجاع")
+        return await update.message.reply_text("معرفی باید بین ۱ تا ۱۸۰ نویسه باشه.\nمثال: معرفی گیلد گروهی برای قهرمانان شجاع")
     db.execute("UPDATE guilds SET description=? WHERE id=?", (desc, member["id"]))
-    await update.message.reply_text("📜 معرفی انجمن با موفقیت به‌روزرسانی شد.")
+    await update.message.reply_text("📜 معرفی گیلد با موفقیت به‌روزرسانی شد.")
 
 
 @command("نام انجمن", "guildrename", args=True)
+@command("نام گیلد", "guildrename", args=True)
 async def cmd_guild_rename(update, ctx, args):
     uid = update.effective_user.id
     member = guild_of(uid)
     if not member:
-        return await update.message.reply_text("عضو هیچ انجمنی نیستی.")
+        return await update.message.reply_text("عضو هیچ گیلدی نیستی.")
     if member["role"] != "owner":
-        return await update.message.reply_text("فقط رهبر انجمن می‌تونه نامش رو تغییر بده.")
+        return await update.message.reply_text("فقط رهبر گیلد می‌تونه نامش رو تغییر بده.")
     name = re.sub(r"\s+", " ", " ".join(args)).strip()
     if not GUILD_NAME_RE.fullmatch(name):
-        return await update.message.reply_text("نام انجمن باید ۳ تا ۲۴ حرف باشه.")
+        return await update.message.reply_text("نام گیلد باید ۳ تا ۲۴ حرف باشه.")
     exists = db.execute("SELECT 1 FROM guilds WHERE name=? COLLATE NOCASE AND id<>?", (name, member["id"])).fetchone()
     if exists:
         return await update.message.reply_text("این نام قبلاً انتخاب شده.")
     db.execute("UPDATE guilds SET name=? WHERE id=?", (name, member["id"]))
-    await update.message.reply_text(f"✏️ نام انجمن به «{name}» تغییر کرد.")
+    await update.message.reply_text(f"✏️ نام گیلد به «{name}» تغییر کرد.")
 
 
 @command("معاون انجمن", "guilddeputy")
+@command("معاون گیلد", "guilddeputy")
 async def cmd_guild_deputy(update, ctx, args):
     msg = update.message
     uid = update.effective_user.id
     member = guild_of(uid)
     if not member or member["role"] != "owner":
-        return await msg.reply_text("فقط رهبر انجمن می‌تونه معاون تعیین کنه.")
+        return await msg.reply_text("فقط رهبر گیلد می‌تونه معاون تعیین کنه.")
     if not msg.reply_to_message or not msg.reply_to_message.from_user:
-        return await msg.reply_text("روی پیام یکی از اعضای انجمن ریپلای کن و بنویس: معاون انجمن")
+        return await msg.reply_text("روی پیام یکی از اعضای گیلد ریپلای کن و بنویس: معاون گیلد")
     target_id = msg.reply_to_message.from_user.id
     if target_id == uid:
-        return await msg.reply_text("خودت رهبر انجمنی و نیازی به تعیین خودت به‌عنوان معاون نیست.")
+        return await msg.reply_text("خودت رهبر گیلدی و نیازی به تعیین خودت به‌عنوان معاون نیست.")
     target_member = db.execute("SELECT role FROM guild_members WHERE user_id=? AND guild_id=?",
                                (target_id, member["id"])).fetchone()
     if not target_member:
-        return await msg.reply_text("این بازیکن عضو انجمن تو نیست.")
+        return await msg.reply_text("این بازیکن عضو گیلد تو نیست.")
     with tx():
         db.execute("UPDATE guild_members SET role='member' WHERE guild_id=? AND role='deputy'", (member["id"],))
         db.execute("UPDATE guild_members SET role='deputy' WHERE user_id=? AND guild_id=?",
                    (target_id, member["id"]))
-    notify(target_id, "🛡 رهبر انجمن تو رو به‌عنوان معاون انتخاب کرد.")
-    await msg.reply_text(f"🛡 {uname(target_id)} معاون انجمن شد.")
+    notify(target_id, "🛡 رهبر گیلد تو رو به‌عنوان معاون انتخاب کرد.")
+    await msg.reply_text(f"🛡 {uname(target_id)} معاون گیلد شد.")
 
 
 @command("اخراج انجمن", "guildkick")
+@command("اخراج گیلد", "guildkick")
 async def cmd_guild_kick(update, ctx, args):
     msg = update.message
     uid = update.effective_user.id
@@ -7687,14 +7711,14 @@ async def cmd_guild_kick(update, ctx, args):
     if not member or member["role"] not in ("owner", "deputy"):
         return await msg.reply_text("فقط رهبر یا معاون می‌تونه عضو اخراج کنه.")
     if not msg.reply_to_message or not msg.reply_to_message.from_user:
-        return await msg.reply_text("روی پیام عضو موردنظر ریپلای کن و بنویس: اخراج انجمن")
+        return await msg.reply_text("روی پیام عضو موردنظر ریپلای کن و بنویس: اخراج گیلد")
     target_id = msg.reply_to_message.from_user.id
     target_member = db.execute("SELECT role FROM guild_members WHERE user_id=? AND guild_id=?",
                                (target_id, member["id"])).fetchone()
     if not target_member:
-        return await msg.reply_text("این بازیکن عضو انجمن تو نیست.")
+        return await msg.reply_text("این بازیکن عضو گیلد تو نیست.")
     if target_id == uid or target_member["role"] == "owner":
-        return await msg.reply_text("رهبر نمی‌تونه خودش یا رهبر انجمن رو اخراج کنه.")
+        return await msg.reply_text("رهبر نمی‌تونه خودش یا رهبر گیلد رو اخراج کنه.")
     if member["role"] == "deputy" and target_member["role"] == "deputy":
         return await msg.reply_text("معاون نمی‌تونه معاون دیگه رو اخراج کنه.")
     if guild_is_active_war_member(target_id):
@@ -7702,8 +7726,8 @@ async def cmd_guild_kick(update, ctx, args):
     db.execute("DELETE FROM guild_members WHERE user_id=? AND guild_id=?", (target_id, member["id"]))
     db.execute("UPDATE guild_invites SET status='cancelled' WHERE invitee_id=? AND guild_id=? AND status='pending'",
                (target_id, member["id"]))
-    notify(target_id, f"🚪 از انجمن «{member['name']}» اخراج شدی.")
-    await msg.reply_text(f"🚪 {uname(target_id)} از انجمن اخراج شد.")
+    notify(target_id, f"🚪 از گیلد «{member['name']}» اخراج شدی.")
+    await msg.reply_text(f"🚪 {uname(target_id)} از گیلد اخراج شد.")
 
 
 @command("انتقال رهبری", "guildtransfer")
@@ -7719,27 +7743,28 @@ async def cmd_guild_transfer(update, ctx, args):
     target = db.execute("SELECT role FROM guild_members WHERE user_id=? AND guild_id=?",
                         (target_id, member["id"])).fetchone()
     if not target or target_id == uid:
-        return await msg.reply_text("باید روی پیام یکی از اعضای دیگه انجمن ریپلای کنی.")
+        return await msg.reply_text("باید روی پیام یکی از اعضای دیگه گیلد ریپلای کنی.")
     with tx():
         db.execute("UPDATE guild_members SET role='member' WHERE guild_id=? AND role='deputy' AND user_id<>?",
                    (member["id"], uid))
         db.execute("UPDATE guild_members SET role='deputy' WHERE user_id=?", (uid,))
         db.execute("UPDATE guild_members SET role='owner' WHERE user_id=?", (target_id,))
         db.execute("UPDATE guilds SET owner_id=? WHERE id=?", (target_id, member["id"]))
-    notify(target_id, f"👑 تو رهبر جدید انجمن «{member['name']}» شدی.")
-    await msg.reply_text(f"👑 رهبری انجمن به {uname(target_id)} منتقل شد. تو معاون شدی.")
+    notify(target_id, f"👑 تو رهبر جدید گیلد «{member['name']}» شدی.")
+    await msg.reply_text(f"👑 رهبری گیلد به {uname(target_id)} منتقل شد. تو معاون شدی.")
 
 
 @command("ترک انجمن", "leaveguild")
+@command("ترک گیلد", "leaveguild")
 async def cmd_guild_leave(update, ctx, args):
     uid = update.effective_user.id
     try:
         with tx():
             row = db.execute("SELECT * FROM guild_members WHERE user_id=?", (uid,)).fetchone()
             if not row:
-                raise _Early(update.message.reply_text("عضو هیچ انجمنی نیستی."))
+                raise _Early(update.message.reply_text("عضو هیچ گیلدی نیستی."))
             if guild_is_active_war_member(uid):
-                raise _Early(update.message.reply_text("⚔️ چون این هفته برای انجمنت امتیاز جنگ ثبت کردی، تا پایان جنگ نمی‌تونی انجمن رو ترک کنی."))
+                raise _Early(update.message.reply_text("⚔️ چون این هفته برای گیلدت امتیاز جنگ ثبت کردی، تا پایان جنگ نمی‌تونی گیلد رو ترک کنی."))
             if row["role"] == "owner":
                 nxt = db.execute("SELECT user_id FROM guild_members WHERE guild_id=? AND user_id<>? "
                                  "ORDER BY CASE role WHEN 'deputy' THEN 0 ELSE 1 END, joined LIMIT 1",
@@ -7755,17 +7780,18 @@ async def cmd_guild_leave(update, ctx, args):
             db.execute("DELETE FROM guild_members WHERE user_id=?", (uid,))
     except _Early as _e:
         return await _e.coro
-    await update.message.reply_text("از انجمن خارج شدی.")
+    await update.message.reply_text("از گیلد خارج شدی.")
 
 
 @command("انجمن", "guild", args=True)
+@command("گیلد", "guild", args=True)
 async def cmd_guild_info(update, ctx, args):
     uid = update.effective_user.id
     gid = parse_int(args[0]) if args else None
     g = (db.execute("SELECT * FROM guilds WHERE id=?", (gid,)).fetchone() if gid is not None
          else (guild_owner_row(guild_of(uid)["id"]) if guild_of(uid) else None))
     if not g:
-        return await update.message.reply_text("انجمن فعالی نداری. برای دیدن انجمن‌ها: انجمن‌ها")
+        return await update.message.reply_text("گیلد فعالی نداری. برای دیدن گیلدها: گیلدها")
     rows = db.execute("SELECT u.name, u.xp, u.cls, m.role FROM guild_members m JOIN users u ON u.id=m.user_id "
                       "WHERE m.guild_id=? ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'deputy' THEN 1 ELSE 2 END, u.xp DESC",
                       (g["id"],)).fetchall()
@@ -7782,25 +7808,26 @@ async def cmd_guild_info(update, ctx, args):
              f"🎁 بونوس کار اعضا: +{bonus}٪"]
     if g["description"]:
         lines += ["", f"📜 {html.escape(g['description'])}"]
-    lines += ["", "👥 <b>اعضای انجمن</b>"]
+    lines += ["", "👥 <b>اعضای گیلد</b>"]
     role_labels = {"owner": "👑 رهبر", "deputy": "🛡 معاون", "member": "• عضو"}
     lines += [f"{role_labels.get(r['role'], '• عضو')} | {html.escape(r['name'])} — لول {level_of(r['xp'])} | "
               f"{CLASSES.get(r['cls'], ('—',))[0]}" for r in rows]
     if uid == g["owner_id"]:
         lines += ["", "⚙️ <b>فرمان‌های رهبر</b>",
                   "• حداقل لول 10", "• حالت عضویت آزاد / درخواستی / بسته",
-                  "• درخواست‌های انجمن", "• معرفی انجمن متن", "• نام انجمن نام‌جدید",
-                  "• روی پیام عضو: معاون انجمن / اخراج انجمن / انتقال رهبری",
-                  "• روی پیام بازیکن: دعوت انجمن"]
+                  "• درخواست‌های گیلد", "• معرفی گیلد متن", "• نام گیلد نام‌جدید",
+                  "• روی پیام عضو: معاون گیلد / اخراج گیلد / انتقال رهبری",
+                  "• روی پیام بازیکن: دعوت گیلد"]
     return await update.message.reply_text("\n".join(lines), parse_mode="HTML")
 
 
 @command("انجمن‌ها", "انجمن ها", "guilds", args=True)
+@command("گیلدها", "گیلد ها", "guilds", args=True)
 async def cmd_guild_list(update, ctx, args):
     per_page = 8
     total = db.execute("SELECT COUNT(*) FROM guilds").fetchone()[0]
     if not total:
-        return await update.message.reply_text("هنوز انجمنی ساخته نشده.")
+        return await update.message.reply_text("هنوز گیلدی ساخته نشده.")
     pages = max(1, (total + per_page - 1) // per_page)
     page = parse_int(args[0]) if args else 1
     page = max(1, min(pages, page or 1))
@@ -7809,7 +7836,7 @@ async def cmd_guild_list(update, ctx, args):
         "FROM guilds g LEFT JOIN guild_members m ON m.guild_id=g.id LEFT JOIN users u ON u.id=m.user_id "
         "GROUP BY g.id ORDER BY total DESC, g.wars_won DESC, g.id LIMIT ? OFFSET ?",
         (per_page, (page - 1) * per_page)).fetchall()
-    lines = [f"🏰 <b>انجمن‌های الدوریا</b>  |  صفحه {page}/{pages}", "━━━━━━━━━━━━━━━━"]
+    lines = [f"🏰 <b>گیلدهای الدوریا</b>  |  صفحه {page}/{pages}", "━━━━━━━━━━━━━━━━"]
     medals = ["🥇", "🥈", "🥉"]
     for i, r in enumerate(rows, start=(page - 1) * per_page):
         medal = medals[i] if i < 3 else "🔹"
@@ -7819,10 +7846,10 @@ async def cmd_guild_list(update, ctx, args):
                      f"🚪 {'آزاد' if r['join_mode']=='open' else 'درخواستی' if r['join_mode']=='request' else 'بسته'}")
     nav = []
     if page > 1:
-        nav.append(f"قبلی: انجمن‌ها {page - 1}")
+        nav.append(f"قبلی: گیلدها {page - 1}")
     if page < pages:
-        nav.append(f"بعدی: انجمن‌ها {page + 1}")
-    lines += ["", "برای عضویت: عضویت شناسه", "برای دیدن جزئیات: انجمن شناسه"]
+        nav.append(f"بعدی: گیلدها {page + 1}")
+    lines += ["", "برای عضویت: عضویت شناسه", "برای دیدن جزئیات: گیلد شناسه"]
     if nav:
         lines.append("📄 " + " | ".join(nav))
     await update.message.reply_text("\n".join(lines), parse_mode="HTML")
@@ -8045,7 +8072,7 @@ def roll_item(u, weights, luck):
     return None
 
 
-# ============================== v14: Ultra Loot — قرعه‌ی فوق‌کمیاب + Pity ==============================
+# ============================== v14: Ultra Loot — قرعه‌ی سوپر ریر + Pity ==============================
 ULTRA_SOFT = 30       # بعد از این‌همه قرعه‌ی ناموفق، شانس هر قرعه ۱٪ بیشتر می‌شود
 ULTRA_HARD = 90       # قرعه‌ی شماره‌ی ۹۰ بدون‌شک Ultra می‌دهد (Pity سخت)
 LEGEND_HARD = 14      # صندوق افسانه‌ای: حداقل هر ۱۴ صندوق یک غنیمت Legendary
@@ -8117,7 +8144,7 @@ def chest_legend_roll(uid, u, luck=0.0):
 
 
 def ultra_banner(key, forced=False):
-    """پیام اختصاصی دریافت آیتم فوق‌کمیاب (متن ساده؛ در HTML هم امن است چون فقط نام‌های ثابت دارد)."""
+    """پیام اختصاصی دریافت آیتم سوپر ریر (متن ساده؛ در HTML هم امن است چون فقط نام‌های ثابت دارد)."""
     t = item_tier(key)
     e, en, fa = RARITY[t]
     lines = [f"{e}━━━━━━ غنیمت {fa} ━━━━━━{e}", random.choice(ULTRA_LORE_LINES), "",
@@ -9313,7 +9340,7 @@ def status_page2(u):
     else:
         pet_line = "ندارد"
     g = guild_of(uid)
-    guild_line = "بدون انجمن"
+    guild_line = "بدون گیلد"
     if g:
         guild_line = f"{html.escape(g['name'])}  •  {html.escape(g['role'])}"
     sp = spouse_of(uid)
@@ -9339,7 +9366,7 @@ def status_page2(u):
         f"⚡ قدرت رزمی: <b>{int(duel_power(u))}</b>",
         LINE,
         f"🐾 همراه: {pet_line}",
-        f"🏰 انجمن: {guild_line}",
+        f"🏰 گیلد: {guild_line}",
         f"💍 ازدواج: {spouse_line}",
         LINE,
         "⚔️ <b>آمار نبرد</b>",
@@ -9730,7 +9757,7 @@ def rebirth_panel(u):
               f"• +{int(PRESTIGE_XP_PER_STAR * nxt * 100)}٪ XP و +{int(PRESTIGE_COIN_PER_STAR * nxt * 100)}٪ سکه‌ی کار/غنیمت (دائمی)",
               f"• لقب ویژه‌ی «{rebirth_title(nxt)}» و مدال" + ("\n• 🥚 تخم Epic هدیه (فقط ستاره‌ی اول)" if nxt == 1 else ""),
               "", "🔄 <b>ریست می‌شه:</b> سطح و XP (از لول ۱ شروع می‌کنی) و شغل",
-              "🛡 <b>می‌مونه:</b> سکه، بانک، وسایل، همراه‌ها، انجمن، ازدواج، شهرت، مدال‌ها، نژاد و کلاس"]
+              "🛡 <b>می‌مونه:</b> سکه، بانک، وسایل، همراه‌ها، گیلد، ازدواج، شهرت، مدال‌ها، نژاد و کلاس"]
     kb = None
     if lvl >= LEVEL_CAP:
         kb = Markup([[Btn("✨ تولد دوباره (تأیید)", f"rb:{uid}:ok"), Btn("↩️ پشیمون شدم", f"rb:{uid}:no")]])
@@ -9802,7 +9829,7 @@ def week_end_ts(now=None):
 
 
 def weekly_tick():
-    """پایان هفته: جایزه‌ی آرنا و جنگ انجمن‌ها رو می‌ده و هفته‌ی تازه رو شروع می‌کنه (فقط یک‌بار)."""
+    """پایان هفته: جایزه‌ی آرنا و جنگ گیلدها رو می‌ده و هفته‌ی تازه رو شروع می‌کنه (فقط یک‌بار)."""
     try:
         w = week_id()
         cur = meta_get("week_cur")
@@ -9984,14 +10011,14 @@ def settle_arena(week):
     db.execute("DELETE FROM arena WHERE week=?", (week,))        # تسویه‌شده؛ هیچ‌وقت دوبار پرداخت نمی‌شه
 
 
-# ============================== v12: جنگ انجمن‌ها ==============================
+# ============================== v12: جنگ گیلدها ==============================
 WAR_REWARDS = {1: (3000, 30), 2: (2000, 20), 3: (1000, 10)}
 WAR_DONATE_UNIT = 200      # هر ۲۰۰ سکه اهدا = ۱ امتیاز جنگ
 WAR_DONATE_CAP = 10000    # سقف اهدا برای هر بازیکن در هر هفته
 
 
 def war_add(uid, pts):
-    """امتیاز جنگ هفتگی انجمن بازیکن (اگه انجمن داشته باشه) و سهم خودش."""
+    """امتیاز جنگ هفتگی گیلد بازیکن (اگه گیلد داشته باشه) و سهم خودش."""
     if pts <= 0:
         return
     g = guild_of(uid)
@@ -10016,7 +10043,7 @@ def settle_guild_war(week):
         for m in members:
             add_coins(m["user_id"], coins)
             add_fame(m["user_id"], fame)
-            notify(m["user_id"], f"🏰 جنگ انجمن‌ها تموم شد!\nانجمن «{r['name']}» رتبه‌ی #{place} با {r['pts']} امتیاز → "
+            notify(m["user_id"], f"🏰 جنگ گیلدها تموم شد!\nگیلد «{r['name']}» رتبه‌ی #{place} با {r['pts']} امتیاز → "
                                  f"💰 {coins:,} سکه و 🌠 {fame} شهرت")
             if place == 1:
                 db.execute("INSERT OR IGNORE INTO cosmetics(user_id, kind, key) VALUES(?, 'title', 'war_champ')",
@@ -10033,10 +10060,10 @@ def war_text(uid):
     rows = db.execute("SELECT w.guild_id, w.pts, g.name, g.wars_won FROM guild_war w JOIN guilds g ON g.id=w.guild_id "
                       "WHERE w.week=? AND w.pts>0 ORDER BY w.pts DESC, w.guild_id LIMIT 10", (w,)).fetchall()
     medals = ["🥇", "🥈", "🥉"] + ["🔹"] * 7
-    lines = ["🏰 <b>جنگ انجمن‌ها</b>", "━━━━━━━━━━━━━━",
+    lines = ["🏰 <b>جنگ گیلدها</b>", "━━━━━━━━━━━━━━",
              f"⏳ پایان هفته: {fmt_time(week_end_ts() - time.time())} دیگه", ""]
     if not rows:
-        lines.append("هنوز هیچ انجمنی امتیازی نگرفته؛ شروع‌کننده باش!")
+        lines.append("هنوز هیچ گیلدی امتیازی نگرفته؛ شروع‌کننده باش!")
     for i, r in enumerate(rows):
         crown = f" 👑×{r['wars_won']}" if r["wars_won"] else ""
         lines.append(f"{medals[i]} {html.escape(r['name'])}{crown} — {r['pts']} امتیاز")
@@ -10047,13 +10074,13 @@ def war_text(uid):
         mypts = mine["pts"] if mine else 0
         rank = db.execute("SELECT COUNT(*)+1 FROM guild_war WHERE week=? AND pts>?", (w, mypts)).fetchone()[0]
         share = db.execute("SELECT pts, donated FROM guild_war_member WHERE week=? AND user_id=?", (w, uid)).fetchone()
-        lines.append(f"🛡 انجمن تو: <b>{html.escape(g['name'])}</b> — {mypts} امتیاز"
+        lines.append(f"🛡 گیلد تو: <b>{html.escape(g['name'])}</b> — {mypts} امتیاز"
                      + (f" • رتبه #{rank}" if mypts else ""))
         lines.append(f"🙋 سهم تو: {share['pts'] if share else 0} امتیاز")
         donated = share["donated"] if share else 0
         lines.append(f"💰 اهدای تو: {donated:,}/{WAR_DONATE_CAP:,} سکه در این هفته")
     else:
-        lines.append("🛡 هنوز عضو انجمن نیستی؛ با «انجمن‌ها» یکی رو پیدا کن یا «ساخت انجمن» بزن.")
+        lines.append("🛡 هنوز عضو گیلد نیستی؛ با «گیلدها» یکی رو پیدا کن یا «ساخت گیلد» بزن.")
     last = meta_get("gw_last", "")
     if last:
         name, pts = last.rsplit("|", 1)
@@ -10062,11 +10089,12 @@ def war_text(uid):
               "• ماجراجویی کامل: شماره‌ی منطقه • باس منطقه: +۵",
               "• سرداب: +۸ • پیروزی آرنا: +۵ • غول گروه: +۱۰",
               f"• «اهدا [مبلغ]»: هر {WAR_DONATE_UNIT} سکه = ۱ امتیاز؛ سقف هر نفر در هفته {WAR_DONATE_CAP:,} سکه",
-              "", "🎁 جایزه برای اعضایی که امتیاز آوردن: 🥇 ۳٬۰۰۰ • 🥈 ۲٬۰۰۰ • 🥉 ۱٬۰۰۰ سکه + شهرت و لقب «🏰 فاتح جنگ انجمن»"]
+              "", "🎁 جایزه برای اعضایی که امتیاز آوردن: 🥇 ۳٬۰۰۰ • 🥈 ۲٬۰۰۰ • 🥉 ۱٬۰۰۰ سکه + شهرت و لقب «🏰 فاتح جنگ گیلد»"]
     return "\n".join(lines)
 
 
 @command("جنگ انجمن", "guildwar")
+@command("جنگ گیلد", "guildwar")
 async def cmd_war(update, ctx, args):
     u = get_user(update.effective_user)
     await update.message.reply_text(war_text(u["id"]), parse_mode="HTML")
@@ -10077,11 +10105,11 @@ async def cmd_donate(update, ctx, args):
     u = get_user(update.effective_user)
     amount = parse_int(args[0]) if args else None
     if not guild_of(u["id"]):
-        return await update.message.reply_text("🛡 برای اهدا باید عضو یه انجمن باشی.")
+        return await update.message.reply_text("🛡 برای اهدا باید عضو یه گیلد باشی.")
     if amount is None or amount < WAR_DONATE_UNIT or amount % WAR_DONATE_UNIT:
         return await update.message.reply_text(
             f"💡 مثال: اهدا 1000\nمبلغ باید مضربی از {WAR_DONATE_UNIT} سکه باشه؛ "
-            f"هر {WAR_DONATE_UNIT} سکه = ۱ امتیاز جنگ انجمن.")
+            f"هر {WAR_DONATE_UNIT} سکه = ۱ امتیاز جنگ گیلد.")
     w = week_id()
     row = db.execute("SELECT donated FROM guild_war_member WHERE week=? AND user_id=?", (w, u["id"])).fetchone()
     donated = row["donated"] if row else 0
@@ -10102,13 +10130,13 @@ async def cmd_donate(update, ctx, args):
     if insufficient:
         return await update.message.reply_text("💸 سکه‌ات کافی نیست.")
     await update.message.reply_text(
-        f"🏰 {amount:,} سکه به خزانه‌ی جنگ انجمنت اهدا کردی!\n✨ +{pts} امتیاز برای انجمن.\n"
-        f"💰 سقف باقی‌مانده‌ی اهدای این هفته: {remaining - amount:,} سکه. بنویس «جنگ انجمن».")
+        f"🏰 {amount:,} سکه به خزانه‌ی جنگ گیلدت اهدا کردی!\n✨ +{pts} امتیاز برای گیلد.\n"
+        f"💰 سقف باقی‌مانده‌ی اهدای این هفته: {remaining - amount:,} سکه. بنویس «جنگ گیلد».")
 
 
 @command("اهدا", args=True)
 async def cmd_donate_dispatch(update, ctx, args):
-    """«اهدا سنگ ۱۰» برای شهر و «اهدا ۱۰۰۰» برای جنگ انجمن؛ بدون تداخل دستورها."""
+    """«اهدا سنگ ۱۰» برای شهر و «اهدا ۱۰۰۰» برای جنگ گیلد؛ بدون تداخل دستورها."""
     if len(args) >= 2 and args[0] in CITY_RESOURCE_COST:
         return await cmd_city_donate(update, ctx, args)
     return await cmd_donate(update, ctx, args)
@@ -10122,7 +10150,7 @@ TITLES_SHOP = [  # (کلید، نمایش، قیمت)
     ("phoenix", "🔥 ققنوس", 25000), ("starborn", "🌟 ستاره‌زاده", 40000), ("lord", "👑 لرد", 80000),
     ("eternal", "🏛 جاودانه", 150000),
 ]
-SPECIAL_TITLES = {"arena_champ": "🏟 قهرمان آرنا", "war_champ": "🏰 فاتح جنگ انجمن"}
+SPECIAL_TITLES = {"arena_champ": "🏟 قهرمان آرنا", "war_champ": "🏰 فاتح جنگ گیلد"}
 FRAMES = {  # کلید: (نام، قیمت، رنگ)
     "classic": ("💙 آبی کلاسیک", 0, (91, 116, 181)),
     "frost": ("❄️ یخی", 10000, (120, 210, 240)),
@@ -10186,7 +10214,7 @@ def cs_home(uid):
             "• 🏅 <b>لقب‌ها</b> کنار اسمت توی «وضعیت قهرمان» می‌درخشن\n"
             "• 🖼 <b>قاب‌ها</b> رنگ کارت تصویری قهرمانت رو عوض می‌کنن\n"
             f"• ✏️ «تغییر نام [اسم جدید]» — {RENAME_COST:,} سکه\n\n"
-            "🎖 لقب‌های ویژه (تولد دوباره، آرنا، جنگ انجمن) با افتخارآفرینی رایگان باز می‌شن.")
+            "🎖 لقب‌های ویژه (تولد دوباره، آرنا، جنگ گیلد) با افتخارآفرینی رایگان باز می‌شن.")
     kb = Markup([[Btn("🏅 لقب‌ها", f"cs:{uid}:ls:title:0"), Btn("🖼 قاب‌ها", f"cs:{uid}:ls:frame:0")]])
     return text, kb
 
@@ -10317,7 +10345,7 @@ async def cmd_skill(update, ctx, args):
 GUIDE_TOPICS = [("classes", "⚔️ کلاس‌ها و مهارت"), ("races", "🧬 نژادها"), ("level", "⭐ لول و تولد دوباره"),
                 ("gear", "🎒 تجهیزات و آهنگری"), ("shop", "🛒 فروشگاه و کمیابی"), ("adv", "🗺 ماجراجویی"),
                 ("dungeon", "🕳 سرداب"), ("pets", "🐾 همراه‌ها"), ("arena", "🏟 آرنا"),
-                ("guild", "🏰 انجمن و جنگ"), ("fame", "🌠 شهرت و فصل"), ("events", "🎪 رویدادها"),
+                ("guild", "🏰 گیلد و جنگ"), ("fame", "🌠 شهرت و فصل"), ("events", "🎪 رویدادها"),
                 ("abyss", "🌌 پرتگاه و آثار جاودان"), ("city", "🏰 شهرسازی و پادشاهی"), ("vitrine", "🛍 ویترین"), ("eco", "💰 اقتصاد"),
                 ("fight", "👹 غول، دوئل و دزدی")]
 _GL = "━━━━━━━━━━━━━━"
@@ -10343,7 +10371,7 @@ def guide_text(topic):
                 f"ماموریت‌ها و مدال‌ها میاد.\n\n<b>قابلیت‌هایی که با لول باز می‌شن:</b>\n{ul}\n\n"
                 f"✨ <b>تولد دوباره</b> (از لول {fa(LEVEL_CAP)})\nسطح و XPت ریست می‌شه ولی هر ستاره بونوس دائمی می‌ده: "
                 f"+{fa(int(PRESTIGE_XP_PER_STAR * 100))}٪ XP و +{fa(int(PRESTIGE_COIN_PER_STAR * 100))}٪ سکه‌ی کار/غنیمت، "
-                f"پاداش سکه و شهرت، لقب ویژه و مدال. تا {fa(PRESTIGE_MAX)} ستاره! سکه، بانک، وسایل، همراه و انجمنت می‌مونن.\n"
+                f"پاداش سکه و شهرت، لقب ویژه و مدال. تا {fa(PRESTIGE_MAX)} ستاره! سکه، بانک، وسایل، همراه و گیلدت می‌مونن.\n"
                 "بنویس «تولد دوباره».")
     if topic == "gear":
         return (f"🎒 <b>تجهیزات و آهنگری</b>\n{_GL}\n۴ جایگاه داری:\n"
@@ -10410,11 +10438,11 @@ def guide_text(topic):
                 "• پایان هفته: 🥇🥈🥉 و ۱۰ نفر اول جایزه‌ی سکه و شهرت می‌گیرن؛ قهرمان هفته لقب «🏟 قهرمان آرنا» رو می‌بره\n\n"
                 "بنویس «آرنا» و «برترین آرنا».")
     if topic == "guild":
-        return (f"🏰 <b>انجمن و جنگ انجمن‌ها</b>\n{_GL}\nانجمن بساز یا عضو شو تا بونوس سکه‌ی کار بگیری و با هم غول بزنید.\n\n"
-                "⚔️ <b>جنگ انجمن‌ها (هفتگی):</b> فعالیت اعضا امتیاز می‌سازه — ماجراجویی کامل، باس منطقه، سرداب، پیروزی آرنا، غول گروه و "
-                f"«اهدا [مبلغ]» (هر {fa(WAR_DONATE_UNIT)} سکه = ۱ امتیاز). انجمن‌های برتر جایزه و لقب «🏰 فاتح جنگ انجمن» می‌گیرن.\n\n"
+        return (f"🏰 <b>گیلد و جنگ گیلدها</b>\n{_GL}\nگیلد بساز یا عضو شو تا بونوس سکه‌ی کار بگیری و با هم غول بزنید.\n\n"
+                "⚔️ <b>جنگ گیلدها (هفتگی):</b> فعالیت اعضا امتیاز می‌سازه — ماجراجویی کامل، باس منطقه، سرداب، پیروزی آرنا، غول گروه و "
+                f"«اهدا [مبلغ]» (هر {fa(WAR_DONATE_UNIT)} سکه = ۱ امتیاز). گیلدهای برتر جایزه و لقب «🏰 فاتح جنگ گیلد» می‌گیرن.\n\n"
                 f"💍 ازدواج بونوس +{fa(MARRY_BONUS)}٪ سکه‌ی کار می‌ده (با «ازدواج» روی پیام طرف ریپلای کن).\n"
-                "بنویس «جنگ انجمن»، «انجمن‌ها» و «دوست».")
+                "بنویس «جنگ گیلد»، «گیلدها» و «دوست».")
     if topic == "fame":
         tl = "\n".join(f"   {'🌠' if i else '▫️'} {n} — از {fa(t)} شهرت" for i, (t, n) in enumerate(FAME_TITLES))
         return (f"🌠 <b>شهرت و فصل</b>\n{_GL}\n<b>شهرت دائمی</b> هیچ‌وقت پاک نمی‌شه و با کارهای ارزشمند زیاد می‌شه: غول‌کشی، باس منطقه، "
@@ -10430,13 +10458,13 @@ def guide_text(topic):
     if topic == "vitrine":
         return (f"🛍 <b>ویترین</b>\n{_GL}\nجایی برای خرج‌کردن سکه روی هویت و اعتبار:\n\n"
                 "• 🏅 <b>لقب‌ها</b> — کنار اسمت توی «وضعیت قهرمان» می‌درخشن\n• 🖼 <b>قاب‌ها</b> — رنگ کارت تصویری قهرمانت\n"
-                f"• ✏️ <b>تغییر نام</b> — {fa(RENAME_COST)} سکه\n\n🎖 لقب‌های ویژه (تولد دوباره، قهرمان آرنا، فاتح جنگ انجمن) فقط با افتخارآفرینی به دست میان.\n"
+                f"• ✏️ <b>تغییر نام</b> — {fa(RENAME_COST)} سکه\n\n🎖 لقب‌های ویژه (تولد دوباره، قهرمان آرنا، فاتح جنگ گیلد) فقط با افتخارآفرینی به دست میان.\n"
                 "بنویس «ویترین».")
     if topic == "eco":
         return (f"💰 <b>اقتصاد</b>\n{_GL}\n• «کار» هر چند دقیقه سکه می‌ده\n• «بانک» سکه‌ت رو امن نگه می‌داره و سود می‌ده\n"
                 "• «بازار» برای خرید و فروش وسیله بین بازیکن‌هاست (کارمزد دارد)\n• «انتقال» برای فرستادن سکه (سقف روزانه داره)\n"
-                "• «جایزه»، «ماموریت» و «چرخ» درآمد جانبی‌ان\n• «سرآغاز» ماموریت‌های نوآموز با جایزه‌ی خوب\n\n"
-                "💡 <i>سکه‌هات رو توی ویترین، آهنگری، همراه‌ها و اهدا به انجمن خرج کن؛ اقتصاد با خرج‌کردن زنده می‌مونه.</i>")
+                "• «جایزه»، «ماموریت» و «شکار» درآمد جانبی‌ان\n• «سرآغاز» ماموریت‌های نوآموز با جایزه‌ی خوب\n\n"
+                "💡 <i>سکه‌هات رو توی ویترین، آهنگری، همراه‌ها و اهدا به گیلد خرج کن؛ اقتصاد با خرج‌کردن زنده می‌مونه.</i>")
     return (f"👹 <b>غول، دوئل و دزدی</b>\n{_GL}\n• «غول» وضعیت غول گروه رو نشون می‌ده؛ با «حمله» بهش ضربه بزن\n"
             "• «غول جهانی» و «حمله جهانی» برای نبرد بزرگ همه‌ی گروه‌ها\n• «دوئل [مبلغ]» (ریپلای) شرط‌بندی یک‌به‌یک با دوست\n"
             "• «دزدی» (ریپلای) ریسک داره؛ قفل و زره دفاع می‌کنن\n• «شرط [مبلغ]» برای شانس‌آزمایی\n\n"
@@ -10522,14 +10550,14 @@ async def cmd_help(update, ctx, args):
     uid = update.effective_user.id
     await update.message.reply_text(
         f"⚔️ <b>الدوریا — میان‌بر دستورها</b>\n{_GL}\n"
-        "🔥 <b>شروع قدرتمند</b>\nشروع سریع • سرآغاز • کار • پوینت • جایزه\n\n"
-        "🗺 <b>ماجراجویی</b>\nماجراجویی • اکتشاف • سرداب • جاده • پرتگاه\n\n"
-        "⚔️ <b>نبرد و رقابت</b>\nآرنا • دوئل • غول • حمله • حمله پرتگاه • جنگ انجمن • دزدی • دستگیری • تحت تعقیب\n\n"
+        "🔥 <b>شروع قدرتمند</b>\nشروع سریع • مسیر هفته • سرآغاز • کار • پوینت • جایزه\n\n"
+        "🗺 <b>ماجراجویی</b>\nماجراجویی • اکتشاف • سرداب • جاده • پرتگاه • شکار • تابلو\n\n"
+        "⚔️ <b>نبرد و رقابت</b>\nآرنا • دوئل • غول • حمله • حمله پرتگاه • جنگ گیلد • دزدی • دستگیری • تحت تعقیب • لیدربورد\n\n"
         "🏰 <b>پادشاهی</b>\nشهر • کمک شهر • کمک پروژه • ارتقای ساختمان • شهرهای برتر\n\n"
         "🛒 <b>رشد و ثروت</b>\nفروشگاه • کوله • آهنگری • بانک • بازار • ویترین\n\n"
-        "🐾 <b>همراه و شانس</b>\nهمراه • تخم‌ها • چرخ • فال\n\n"
+        "🐾 <b>همراه و شانس</b>\nهمراه • تخم‌ها • قمار • فال\n\n"
         "👤 <b>هویت</b>\nوضعیت قهرمان • نژاد • مهارت • کد قهرمان • تولد دوباره\n\n"
-        "💍 <b>اجتماعی</b>\nانجمن • دوست • ازدواج • دعوت دوست • چالش گروه • گروه‌های هفته\n\n"
+        "💍 <b>اجتماعی</b>\nگیلد • کارت گیلد • باس گیلد • دراپ • دوست • ازدواج • دعوت دوست • چالش گروه\n\n"
         "🎪 <b>تقویم و تنظیمات</b>\nرویداد • فصل • یادآوری\n"
         f"{_GL}\n💡 <i>بازی فقط توی گروه فعاله. برای توضیح کامل هر بخش، دکمه‌ی زیر رو بزن.</i>",
         parse_mode="HTML", reply_markup=Markup([[Btn("📖 راهنمای کامل الدوریا", f"gd:{uid}:menu")]]))
@@ -12376,6 +12404,8 @@ _relic_perk_cache = {}
 
 def relic_perks(uid):
     """جمع پرک‌های یادگارهای تجهیزشده + بونوس ست (کش ۲ ثانیه‌ای چون روی مسیرهای پرتکرار صدا زده می‌شه)."""
+    if not PAID_FEATURES:
+        return {}
     now = time.monotonic()
     hit = _relic_perk_cache.get(uid)
     if hit and now - hit[0] < 2:
@@ -12695,7 +12725,7 @@ def group_goal_add(chat_id, uid, kind, n=1):
                 continue
             coins = GOAL_REWARD_COINS + GOAL_REWARD_PER_LEVEL * level_of(u["xp"])
             add_coins(u["id"], coins)
-            xp, _ = grant_xp(u["id"], GOAL_REWARD_XP)
+            xp, _ = grant_xp_raw(u["id"], GOAL_REWARD_XP)
             notify(u["id"], f"🎯 هدف هفتگی گروه «{spec['label']}» کامل شد!\n💰 +{coins:,} سکه • ✨ +{xp} XP")
         done = db.execute("SELECT COUNT(*) FROM group_goals WHERE chat_id=? AND week=? AND done=1", (chat_id, week)).fetchone()[0]
         if done >= len(GROUP_GOALS):
@@ -12708,7 +12738,7 @@ def group_goal_add(chat_id, uid, kind, n=1):
                     continue
                 seen.add(r["user_id"])
                 add_coins(r["user_id"], GOAL_ALL_BONUS_COINS)
-                xp, _ = grant_xp(r["user_id"], GOAL_ALL_BONUS_XP)
+                xp, _ = grant_xp_raw(r["user_id"], GOAL_ALL_BONUS_XP)
                 notify(r["user_id"], f"🏆 گروهتون «قهرمانان هفته» شد!\n💰 +{GOAL_ALL_BONUS_COINS:,} سکه • ✨ +{xp} XP")
 
 
@@ -12887,11 +12917,11 @@ def quick_start_text(uid):
     for i, (name, desc, done) in enumerate(steps):
         lines.append(f"{'✅' if done else ('👉' if i == first_open else '⬜')} {i + 1}. {name} — {desc}")
     lines += ["━━━━━━━━━━━━━━",
-              "🎁 ماموریت‌های شروع با جایزه: «سرآغاز»",
-              "🎯 بعدش: «شغل» (لول ۵) • «دزدی» (لول ۸) • «انجمن» • «غول» • «یادگارها» • «راهنما»",
+              "🎁 ماموریت‌های شروع با جایزه: «سرآغاز» • 🗓 جایزه‌ی ۷ روز اول (دو برابر): «مسیر هفته»",
+              "🎯 بعدش: «شغل» (لول ۵) • «دزدی» (لول ۸) • «گیلد» • «غول» • " + ("«یادگارها» • " if PAID_FEATURES else "") + "«راهنما»",
               "💡 همه‌ی این‌ها فقط توی گروه کار می‌کنن."]
     if first_open is None:
-        lines.insert(2, "🎉 هر ۵ قدم رو رفتی! حالا وقت رقابته: «آرنا» و «غول» و «جنگ انجمن».")
+        lines.insert(2, "🎉 هر ۵ قدم رو رفتی! حالا وقت رقابته: «آرنا» و «غول» و «جنگ گیلد».")
     return "\n".join(lines)
 
 
@@ -12978,11 +13008,12 @@ def stats_text():
     act_chats = c("SELECT COUNT(*) FROM chats WHERE last_active>?", now - 86400)
     gg = c("SELECT COUNT(*) FROM group_goals WHERE week=? AND done=1", week_id())
     lines += ["━━━━━━━━━━━━━━", f"🏘 گروه‌ها: {n_chats:,} (فعال ۲۴ساعت: {act_chats}) • هدف کامل‌شده‌ی این هفته: {gg}"]
-    m30 = c("SELECT COUNT(*) FROM manual_relic_orders WHERE status='approved' AND decided>?", now - 30 * 86400)
-    t30 = c("SELECT COALESCE(SUM(amount_toman),0) FROM manual_relic_orders WHERE status='approved' AND decided>?", now - 30 * 86400)
-    s30 = c("SELECT COUNT(*) FROM stars_payments WHERE created>?", now - 30 * 86400)
-    pend = c("SELECT COUNT(*) FROM manual_relic_orders WHERE status='review'")
-    lines += ["━━━━━━━━━━━━━━", f"💳 فروش ۳۰ روز: {m30} سفارش کارتی ({t30:,} تومان) • {s30} پرداخت Stars • در انتظار بررسی: {pend}"]
+    if PAID_FEATURES:
+        m30 = c("SELECT COUNT(*) FROM manual_relic_orders WHERE status='approved' AND decided>?", now - 30 * 86400)
+        t30 = c("SELECT COALESCE(SUM(amount_toman),0) FROM manual_relic_orders WHERE status='approved' AND decided>?", now - 30 * 86400)
+        s30 = c("SELECT COUNT(*) FROM stars_payments WHERE created>?", now - 30 * 86400)
+        pend = c("SELECT COUNT(*) FROM manual_relic_orders WHERE status='review'")
+        lines += ["━━━━━━━━━━━━━━", f"💳 فروش ۳۰ روز: {m30} سفارش کارتی ({t30:,} تومان) • {s30} پرداخت Stars • در انتظار بررسی: {pend}"]
     wanted = c("SELECT COUNT(*) FROM bounty WHERE amount>=? AND updated>?", ROB_ARREST_MIN, now - ROB_BOUNTY_TTL)
     lines.append(f"🚨 تحت‌تعقیب فعال: {wanted}")
     return "\n".join(lines)
@@ -13013,7 +13044,7 @@ def comeback_grant(uid):
     coins = min(5000, (500 + 60 * lvl) * (2 if gap >= 7 else 1))
     with tx():
         add_coins(uid, coins)
-        xp, _ = grant_xp(uid, 60)
+        xp, _ = grant_xp_raw(uid, 60)
         db.execute("INSERT INTO comeback(user_id, ts) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET ts=excluded.ts", (uid, time.time()))
     return f"🎁 خوش برگشتی {u['name']}! {gap} روز نبودی.\n💰 +{coins:,} سکه • ✨ +{xp} XP\nبرای شروع: «شروع سریع»"
 
@@ -13043,6 +13074,8 @@ async def router(update, ctx):
             ua = user_by_id(user.id)
             if ua and ua["work_count"] > pre_wc:
                 group_goal_add(chat.id, user.id, "work", ua["work_count"] - pre_wc)
+                if random.random() < LUCKY_WORK_CHANCE:
+                    await msg.reply_text(lucky_work_bonus(user.id))
         if bonus:
             await msg.reply_text(bonus)
         if chat and chat.type in ("group", "supergroup"):
@@ -13063,6 +13096,2162 @@ async def callbacks(update, ctx):
 
 
 
+# ============================================================================
+# v21: بازطراحی سرعت پیشرفت (XP هوشمند، XP استراحت، جبران عقب‌ماندگی)، هدف بعدی همیشه جلوی چشم،
+#      «مسیر هفته» برای ۷ روز اول و غافلگیری‌های کوچک (شانس گنج هنگام کار).
+# اعداد همه از ثابت‌های همین بخش تنظیم می‌شن.
+# ============================================================================
+XP_BAND_MULT = ((10, 4.0), (20, 2.5), (30, 1.5))   # (کمتر از لول, ضریب)؛ لول ≥ ۳۰ => ضریب ۱
+XP_NEWBIE_HOURS = 72                                # ۳ روز اول بعد از ساخت شخصیت
+XP_NEWBIE_MULT = 2.0
+XP_DAILY_BONUS_CAP = 1000                           # سقف بونوس (ضریب‌ها + جبران) در روز؛ جلوی رسیدن خیلی سریع فعال‌ها به سقف رو می‌گیره
+XP_LUMP_MAX = 400                                   # جایزه‌های یک‌جای بزرگ (≥ این عدد) ضریب نمی‌گیرن
+XP_REST_RATE = 15                                   # XP استراحت: ذخیره‌ی ساعتی در غیبت
+XP_REST_CAP = 150                                   # سقف ذخیره
+XP_CATCHUP_BONUS = 0.25                             # بونوس جبران برای عقب‌ماندگان گروه
+XP_CATCHUP_GAP = 2                                  # چند لول زیر میانه‌ی گروه یعنی عقب‌مانده
+XP_PROGRESS_EVERY = 90                              # حداقل فاصله‌ی نمایش «تا لول بعدی» برای هر نفر (ثانیه)
+LUCKY_WORK_CHANCE = 0.08                            # شانس گنج کوچک موقع «کار»
+
+for _ddl in (
+    "CREATE TABLE IF NOT EXISTS xp_daily(user_id INTEGER NOT NULL, day INTEGER NOT NULL, bonus INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))",
+    "CREATE TABLE IF NOT EXISTS xp_rest(user_id INTEGER PRIMARY KEY, pool REAL NOT NULL DEFAULT 0, ts REAL NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS week1_claims(user_id INTEGER NOT NULL, step INTEGER NOT NULL, ts REAL NOT NULL DEFAULT 0, PRIMARY KEY(user_id, step))",
+):
+    db.execute(_ddl)
+
+
+def xp_band(lvl):
+    for below, mult in XP_BAND_MULT:
+        if lvl < below:
+            return mult
+    return 1.0
+
+
+def xp_rest_pool(uid):
+    """موجودی XP استراحت (ذخیره‌ی غیبت). بازیکن تازه با پر بودن شروع می‌کنه."""
+    r = db.execute("SELECT pool, ts FROM xp_rest WHERE user_id=?", (uid,)).fetchone()
+    if not r:
+        return float(XP_REST_CAP)
+    return min(float(XP_REST_CAP), r["pool"] + (time.time() - r["ts"]) / 3600 * XP_REST_RATE)
+
+
+def _xp_rest_take(uid, want):
+    pool = xp_rest_pool(uid)
+    used = int(min(pool, want))
+    db.execute("INSERT INTO xp_rest(user_id, pool, ts) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET pool=excluded.pool, ts=excluded.ts",
+               (uid, pool - used, time.time()))
+    return used
+
+
+_xp_catchup_cache = {}
+
+
+def xp_catchup(uid, lvl):
+    """اگه بازیکن چند لول زیر میانه‌ی گروه‌ش باشه، XP_CATCHUP_BONUS می‌گیره (کش ۱۰ دقیقه‌ای)."""
+    now = time.time()
+    hit = _xp_catchup_cache.get(uid)
+    if hit and now - hit[0] < 600:
+        return hit[1]
+    bonus = 0.0
+    try:
+        r = db.execute("SELECT chat_id FROM chat_players WHERE user_id=? AND ts>? ORDER BY ts DESC LIMIT 1",
+                       (uid, now - 7 * 86400)).fetchone()
+        if r:
+            xps = sorted(x[0] for x in db.execute(
+                "SELECT u.xp FROM chat_players p JOIN users u ON u.id=p.user_id WHERE p.chat_id=? AND p.ts>? AND u.cls!=''",
+                (r["chat_id"], now - 14 * 86400)).fetchall())
+            if len(xps) >= 4 and lvl <= level_of(xps[len(xps) // 2]) - XP_CATCHUP_GAP:
+                bonus = XP_CATCHUP_BONUS
+    except Exception:
+        logging.exception("xp_catchup failed")
+    if len(_xp_catchup_cache) > 5000:
+        _xp_catchup_cache.clear()
+    _xp_catchup_cache[uid] = (now, bonus)
+    return bonus
+
+
+_progress_shown = {}
+
+
+def xp_progress_line(uid, gained):
+    now = time.time()
+    if gained < 3 or now - _progress_shown.get(uid, 0) < XP_PROGRESS_EVERY:
+        return ""
+    u = user_by_id(uid)
+    lvl = level_of(u["xp"])
+    if lvl >= LEVEL_CAP:
+        return ""
+    need = max(0, xp_for_level(lvl + 1) - u["xp"])
+    parts = [f"📈 {need:,} XP تا لول {lvl + 1} (≈{max(1, -(-need // max(1, gained))):,} بار مثل این)"]
+    nxt = next((k for k in sorted(UNLOCK_TEXT) if k > lvl), None)
+    if nxt:
+        parts.append(f"🔓 لول {nxt}: {UNLOCK_TEXT[nxt]}")
+    pool = xp_rest_pool(uid)
+    if pool >= XP_REST_RATE:
+        parts.append(f"😴 XP استراحت: {int(pool)} (تا تموم شدنش دو برابر می‌گیری)")
+    _progress_shown[uid] = now
+    return "\n" + "\n".join(parts)
+
+
+_grant_xp_v20 = grant_xp
+
+
+def grant_xp_raw(uid, amount):
+    """XP ثابت (جایزه‌ی هدف/ماموریت/بازگشت) بدون ضریب‌های سرعت."""
+    return _grant_xp_v20(uid, amount)
+
+
+def grant_xp(uid, amount):
+    if 0 < amount < XP_LUMP_MAX:
+        try:
+            u = user_by_id(uid)
+            if u and has_char(u):
+                lvl = level_of(u["xp"])
+                mult = xp_band(lvl) * (XP_NEWBIE_MULT if u["created"] and time.time() - u["created"] < XP_NEWBIE_HOURS * 3600 else 1.0)
+                extra = amount * (mult - 1) + amount * xp_catchup(uid, lvl)
+                day = tehran_day()
+                r = db.execute("SELECT bonus FROM xp_daily WHERE user_id=? AND day=?", (uid, day)).fetchone()
+                used = r["bonus"] if r else 0
+                extra = int(max(0, min(extra, XP_DAILY_BONUS_CAP - used)))
+                if extra > 0:
+                    db.execute("INSERT INTO xp_daily(user_id, day, bonus) VALUES(?,?,?) "
+                               "ON CONFLICT(user_id, day) DO UPDATE SET bonus=bonus+excluded.bonus", (uid, day, extra))
+                amount = amount + extra + _xp_rest_take(uid, amount)
+        except Exception:
+            logging.exception("xp pacing failed")
+    gained, note = _grant_xp_v20(uid, amount)
+    try:
+        note = (note or "") + xp_progress_line(uid, gained)
+    except Exception:
+        logging.exception("xp progress line failed")
+    return gained, note
+
+
+# ---- ثابت‌های جایزه‌ی v20 بدون ضریب XP (برای اینکه جایزه‌ها دوبار بزرگ نشن)
+# (در v20 این‌ها با grant_xp معمولی صدا زده می‌شدن؛ در patch با grant_xp_raw جایگزین شدن)
+
+
+# ---------------------------------------------------------------- مسیر هفته (۷ روز اول)
+WEEK1_DAYS = 7
+WEEK1_BONUS_MULT = 2                         # جایزه در ۷ روز اول ساخت شخصیت دو برابره
+
+
+def _owns_gear(uid):
+    return any(ITEMS.get(r["item"], ("", ""))[1] in ("weapon", "armor", "charm", "tool")
+               for r in db.execute("SELECT item FROM items WHERE user_id=? AND qty>0", (uid,)).fetchall())
+
+
+WEEK1_STEPS = [   # (عنوان, شرط(u), جایزه‌ی سکه)
+    ("🏅 رسیدن به لول ۵", lambda u: level_of(u["xp"]) >= 5, 1000),
+    ("🗺 اولین ماجراجویی", lambda u: u["adv_count"] >= 1, 800),
+    ("🥷 رسیدن به لول ۸ (دزدی باز می‌شه)", lambda u: level_of(u["xp"]) >= 8, 1500),
+    ("🤝 مشارکت در چالش گروه یا عضویت در گیلد",
+     lambda u: db.execute("SELECT 1 FROM group_goal_contrib WHERE user_id=? LIMIT 1", (u["id"],)).fetchone() is not None
+     or db.execute("SELECT 1 FROM guild_members WHERE user_id=?", (u["id"],)).fetchone() is not None, 2000),
+    ("🛒 خرید یک وسیله از فروشگاه", lambda u: _owns_gear(u["id"]), 1000),
+    ("🔥 استریک ۳ روزه‌ی جایزه‌ی روزانه", lambda u: u["streak"] >= 3, 1500),
+    ("⚔️ رسیدن به لول ۱۰ (دوئل باز می‌شه) + 🥚 تخم همراه", lambda u: level_of(u["xp"]) >= 10, 5000),
+]
+
+
+def week1_status(uid):
+    u = user_by_id(uid)
+    claimed = {r["step"] for r in db.execute("SELECT step FROM week1_claims WHERE user_id=?", (uid,)).fetchall()}
+    boosted = bool(u["created"]) and time.time() - u["created"] < WEEK1_DAYS * 86400
+    return u, claimed, boosted
+
+
+def week1_claim(uid):
+    """همه‌ی گام‌های انجام‌شده‌ی دریافت‌نشده رو می‌گیره. (متن, تعداد جایزه)"""
+    with tx():
+        u, claimed, boosted = week1_status(uid)
+        mult = WEEK1_BONUS_MULT if boosted else 1
+        got = []
+        for i, (title, cond, coins) in enumerate(WEEK1_STEPS):
+            if i in claimed or not cond(u):
+                continue
+            pay = coins * mult
+            add_coins(uid, pay)
+            grant_xp_raw(uid, 40)
+            if i == len(WEEK1_STEPS) - 1:
+                db.execute("INSERT INTO items(user_id, item, qty) VALUES(?,?,1) ON CONFLICT(user_id, item) DO UPDATE SET qty=qty+1",
+                           (uid, "egg1"))
+            db.execute("INSERT OR IGNORE INTO week1_claims(user_id, step, ts) VALUES(?,?,?)", (uid, i, time.time()))
+            claimed.add(i)
+            got.append((title, pay))
+    return got
+
+
+def week1_text(uid, got=None):
+    u, claimed, boosted = week1_status(uid)
+    lines = ["🗓 مسیر هفته — ۷ روز اول", "━━━━━━━━━━━━━━"]
+    if boosted:
+        left = max(0, u["created"] + WEEK1_DAYS * 86400 - time.time())
+        lines.append(f"⚡ جایزه‌ها تا {_left_text(left)} دیگه دو برابره!")
+    for i, (title, cond, coins) in enumerate(WEEK1_STEPS):
+        state = "🎁" if (i in claimed) else ("✅" if cond(u) else "⬜")
+        lines.append(f"{state} {title} — {coins * (WEEK1_BONUS_MULT if boosted else 1):,} سکه")
+    if got:
+        lines += ["━━━━━━━━━━━━━━", "🎉 تازه گرفتی:"] + [f"• {t}: +{p:,} سکه" for t, p in got]
+    elif any(cond(u) and i not in claimed for i, (_, cond, _) in enumerate(WEEK1_STEPS)):
+        lines.append("برای گرفتن جایزه‌ها دوباره «مسیر هفته» رو بزن.")
+    done = len(claimed)
+    lines += ["━━━━━━━━━━━━━━", f"پیشرفت: {done}/{len(WEEK1_STEPS)}  {_bar(done, len(WEEK1_STEPS))}"]
+    return "\n".join(lines)
+
+
+@command("مسیر هفته", "week1", "مسیر ۷ روزه", "مسیر 7 روزه")
+async def cmd_week1(update, ctx, args):
+    u = get_user(update.effective_user)
+    if not has_char(u):
+        return await update.message.reply_text("اول با /start شخصیتت رو بساز.")
+    got = week1_claim(u["id"])
+    await update.message.reply_text(week1_text(u["id"], got))
+
+
+# ---------------------------------------------------------------- غافلگیری کوچک هنگام کار
+LUCKY_WORK_TEXTS = (
+    "🍀 {name} حین کار یه کیسه‌ی گم‌شده پیدا کرد: +{coins:,} سکه!",
+    "💎 {name} سنگ درخشانی لابه‌لای کار پیدا کرد و فروخت: +{coins:,} سکه!",
+    "🎁 اربابِ کارگاه از کار {name} راضی بود و پاداش داد: +{coins:,} سکه!",
+    "🗝 {name} گنج کوچکِ یه پیرمرد رو پیدا کرد: +{coins:,} سکه!",
+)
+
+
+def lucky_work_bonus(uid):
+    u = user_by_id(uid)
+    coins = 40 + 12 * level_of(u["xp"])
+    add_coins(uid, coins)
+    return random.choice(LUCKY_WORK_TEXTS).format(name=u["name"], coins=coins)
+# ---------------- END v21 ----------------
+
+
+
+
+# ---- بخش پولی خاموشه: دستورهای بازار سیاه و یادگارها از ثبت دستورها حذف می‌شن
+if not PAID_FEATURES:
+    for _k in [k for k, c in REGISTRY.items() if c.fn.__name__ in ("cmd_black_market", "cmd_relics")]:
+        del REGISTRY[_k]
+
+
+# ============================================================================
+# v23: محتوای حماسی — حدود ۵۰۰ آیتم، ۵۰۰ هیولا، ۵۰۰ باس با نرخ دراپ اختصاصی
+# داده‌ها با تولیدکننده‌ی قطعی (seed ثابت) ساخته می‌شن؛ اسم‌ها یکتا و دوزبانه‌ان.
+# آیتم‌های جدید «فقط دراپ»ن (توی فروشگاه نیستن) و قدرتشون زیر سقف تعادل (ULTRA_CAPS) می‌مونه.
+# ============================================================================
+CONTENT_SEED = 20260105
+DROP_ONLY_ITEMS = set()
+MONSTERS = {}        # کلید -> dict(name, en, emoji, level, family, hp, power, coins, xp, drops)
+BOSS_DATA = {}       # اسم فارسی -> dict(key, name, en, emoji, level, mult, drops)
+_NEW_ITEM_KEYS = []
+
+_CLS_ORDER = ("warrior", "mage", "hunter", "ninja", "alchemist")
+_WEAPON_BASES = {
+    "warrior": [("شمشیر", "Sword", "⚔️"), ("تبر", "Axe", "🪓"), ("گرز", "Mace", "🔨"), ("نیزه", "Spear", "🔱"),
+                ("قداره", "Saber", "🗡"), ("پتک", "Warhammer", "⚒"), ("دوسر", "Glaive", "🔱")],
+    "mage": [("عصا", "Staff", "🪄"), ("چوب‌دستی", "Wand", "🪄"), ("گوی", "Orb", "🔮"), ("کتاب افسون", "Grimoire", "📖"),
+             ("جام سحر", "Chalice", "🔮"), ("عصای بلور", "Crystal Rod", "🪄"), ("تبرزین افسون", "Spellaxe", "🪓")],
+    "hunter": [("کمان", "Bow", "🏹"), ("کمان زنبورکی", "Crossbow", "🏹"), ("خنجر شکار", "Hunting Knife", "🔪"),
+               ("نیزه‌ی پرتابی", "Javelin", "🏹"), ("کمان بلند", "Longbow", "🏹"), ("تفنگ‌ساچمه", "Blunderbuss", "🔫"),
+               ("تبر پرتابی", "Throwing Axe", "🪓")],
+    "ninja": [("کاتانا", "Katana", "🗡"), ("کوناي", "Kunai", "🔪"), ("شوریکن", "Shuriken", "⭐"), ("زنجیر", "Kusarigama", "⛓"),
+              ("تیغ سایه", "Shadowblade", "🌑"), ("دو خنجر", "Twin Daggers", "🔪"), ("نی‌زهرآگین", "Blowpipe", "🎋")],
+    "alchemist": [("قمقمه‌ی انفجاری", "Volatile Flask", "🧪"), ("داس کیمیا", "Alchemist Scythe", "🌾"),
+                  ("عصای ترکیب", "Transmuter Rod", "⚗️"), ("شیشه‌ی اسید", "Acid Vial", "🧪"),
+                  ("تبر کیمیایی", "Reagent Axe", "🪓"), ("پمپ شعله", "Flame Pump", "🔥"), ("جام اکسیر", "Elixir Chalice", "🧪")],
+}
+_ARMOR_BASES = {
+    "warrior": [("زره", "Plate Armor", "🛡"), ("سپر", "Shield", "🛡"), ("کلاه‌خود", "Helm", "⛑"), ("گانتلت", "Gauntlets", "🧤"),
+                ("زره‌سینه", "Cuirass", "🛡"), ("ساق‌بند", "Greaves", "🛡")],
+    "mage": [("ردا", "Robe", "🧙"), ("کلاه جادو", "Wizard Hat", "🎩"), ("شنل افسون", "Spellcloak", "🧥"),
+             ("کمربند رمز", "Rune Belt", "📿"), ("نقاب اسرار", "Arcane Mask", "🎭"), ("دستکش افسون", "Sorcerer Gloves", "🧤")],
+    "hunter": [("جلیقه", "Jerkin", "🧥"), ("شنل جنگل", "Forest Cloak", "🧥"), ("چکمه‌ی شکارچی", "Hunter Boots", "🥾"),
+               ("سینه‌بند چرمی", "Leather Harness", "🦺"), ("نقاب شکار", "Hunt Mask", "🎭"), ("مچ‌بند", "Bracers", "🧤")],
+    "ninja": [("لباس سایه", "Shadow Garb", "🥷"), ("نقاب", "Mask", "🎭"), ("شنل شب", "Night Cloak", "🧥"),
+              ("مچ‌بند شبح", "Phantom Wraps", "🧤"), ("کفش بی‌صدا", "Silent Boots", "🥾"), ("کمربند دود", "Smoke Belt", "📿")],
+    "alchemist": [("روپوش کیمیا", "Alchemist Coat", "🥼"), ("عینک ضدبخار", "Goggles", "🥽"), ("دستکش ضد اسید", "Acid Gloves", "🧤"),
+                  ("پیش‌بند آزمایشگاه", "Lab Apron", "🦺"), ("ماسک بخار", "Vapor Mask", "😷"), ("چکمه‌ی لاستیکی", "Rubber Boots", "🥾")],
+}
+_CHARM_BASES = [("طلسم", "Charm", "🧿"), ("تعویذ", "Amulet", "📿"), ("انگشتر", "Ring", "💍"), ("گردنبند", "Necklace", "📿"),
+                ("تاج", "Crown", "👑"), ("نشان", "Emblem", "🎖"), ("پر", "Feather", "🪶"), ("گوهر", "Gem", "💎"),
+                ("کتیبه‌ی رمز", "Rune Tablet", "🪧"), ("گوشواره", "Earring", "💠"), ("دستبند", "Bracelet", "📿"), ("مهر", "Seal", "🔖")]
+_TOOL_BASES = [("کلنگ", "Pickaxe", "⛏"), ("تبر چوب‌بری", "Hatchet", "🪓"), ("ارّه", "Saw", "🪚"), ("بیل", "Shovel", "⛏"),
+               ("چکش کارگاه", "Forge Hammer", "🔨"), ("داس", "Sickle", "🌾"), ("نخ و سوزن", "Needle Kit", "🪡"), ("قلم‌مو", "Brush", "🖌")]
+_EPITHETS = [
+    ("اژدهای سیاه", "Black Dragon"), ("ققنوس", "Phoenix"), ("توفان", "Tempest"), ("شب بی‌ستاره", "Starless Night"),
+    ("یخ ابدی", "Eternal Frost"), ("خورشید سوزان", "Scorching Sun"), ("ماه خونین", "Blood Moon"), ("ابرهای تندر", "Thunderclouds"),
+    ("روح جنگل", "Forest Spirit"), ("نفرین پادشاه", "King's Curse"), ("زوزه‌ی گرگ", "Wolf's Howl"), ("سایه‌ی مرگ", "Death's Shadow"),
+    ("شعله‌ی جاودان", "Undying Flame"), ("بلور آبی", "Azure Crystal"), ("غرش شیر", "Lion's Roar"), ("نگهبان شب", "Night Warden"),
+    ("خاکستر ققنوس", "Phoenix Ash"), ("باد صحرا", "Desert Wind"), ("اشک ستاره", "Starfall Tear"), ("آتش دوزخ", "Hellfire"),
+    ("نفس اژدها", "Dragon's Breath"), ("هیبت غول", "Giant's Might"), ("زمزمه‌ی ارواح", "Whispering Souls"), ("عقاب طلایی", "Golden Eagle"),
+    ("دریای خشمگین", "Raging Sea"), ("کوه آتشفشان", "Volcano"), ("رعد و برق", "Thunderstrike"), ("برف سفید", "White Snow"),
+    ("مه سرد", "Cold Mist"), ("جنگل کهن", "Ancient Grove"), ("مرداب زهر", "Venom Marsh"), ("ستاره‌ی سحر", "Dawnstar"),
+    ("پادشاه گمشده", "Lost King"), ("ملکه‌ی یخ", "Ice Queen"), ("دیو سرخ", "Red Demon"), ("جادوگر پیر", "Elder Mage"),
+    ("شوالیه‌ی خاکستری", "Gray Knight"), ("راهزن افسانه‌ای", "Legendary Bandit"), ("شکارچی ماه", "Moonhunter"), ("نینجای سایه", "Shade Ninja"),
+    ("کیمیاگر دیوانه", "Mad Alchemist"), ("گرگ سفید", "White Wolf"), ("خرس غار", "Cave Bear"), ("مار هزارسر", "Hydra"),
+    ("عنکبوت نقره‌ای", "Silver Spider"), ("زنبور طلایی", "Golden Hornet"), ("شاه‌ماهی", "Leviathan"), ("کرکس آتش", "Fire Vulture"),
+    ("هدیه‌ی خدایان", "Gift of the Gods"), ("وعده‌ی سحر", "Promise of Dawn"), ("پیمان خون", "Blood Pact"), ("قسم نگهبان", "Warden's Oath"),
+    ("آه سوزان", "Burning Sigh"), ("خنده‌ی جن", "Djinn's Laughter"), ("رقص شعله", "Flamedance"), ("آواز دریا", "Sea Song"),
+    ("نگاه مدوسا", "Gorgon's Gaze"), ("دندان اژدها", "Dragonfang"), ("چنگال گریفین", "Griffin Talon"), ("بال فرشته", "Angel Wing"),
+    ("سم گاو آتشین", "Fire Bull Hoof"), ("شاخ تک‌شاخ", "Unicorn Horn"), ("پوست مار", "Serpent Skin"), ("استخوان غول", "Giant Bone"),
+    ("سنگ قلب", "Heartstone"), ("اکسیر جاودان", "Elixir of Life"), ("غبار ستارگان", "Stardust"), ("نور ماه", "Moonlight"),
+    ("آذرخش", "Lightning"), ("زلزله", "Earthquake"), ("گردباد", "Whirlwind"), ("آبشار", "Cascade"),
+    ("صخره", "Bedrock"), ("طلوع", "Sunrise"), ("غروب", "Sunset"), ("کهکشان", "Galaxy"),
+    ("نیمه‌شب", "Midnight"), ("سپیده‌دم", "First Light"), ("سکوت", "Silence"), ("ویرانی", "Ruin"),
+    ("انتقام", "Vengeance"), ("عدالت", "Justice"), ("شکوه", "Glory"), ("ایمان", "Faith"),
+    ("آرزو", "Wish"), ("تقدیر", "Fate"), ("هراس", "Dread"), ("امید", "Hope"),
+    ("شرف", "Honor"), ("مرگ‌آفرین", "Deathbringer"), ("زندگی‌بخش", "Lifegiver"), ("روحانی", "Spiritbound"),
+    ("رعدآسا", "Thunderous"), ("شعله‌ور", "Blazing"), ("یخ‌زده", "Frozen"), ("پرشکوه", "Majestic"),
+    ("تاریک", "Dark"), ("درخشان", "Radiant"), ("زهرآگین", "Venomous"), ("مقدس", "Holy"),
+    ("خونین", "Bloodied"), ("نفرین‌شده", "Cursed"), ("باستانی", "Ancient"), ("افسانه‌ای", "Fabled"),
+    ("بی‌رحم", "Merciless"), ("بی‌پایان", "Endless"), ("گم‌شده", "Forsaken"), ("دست‌نیافتنی", "Unreachable"),
+    ("آبی‌رنگ", "Azure"), ("زرین", "Golden"), ("نقره‌ای", "Silver"), ("برنزی", "Bronze"),
+    ("آهنین", "Ironclad"), ("بلورین", "Crystalline"), ("شیشه‌ای", "Glass"), ("سنگی", "Stone"),
+    ("چوبی", "Wooden"), ("استخوانی", "Boneforged"), ("پولادین", "Steelforged"), ("مرمرین", "Marble"),
+]
+_RARITY_KEY = {1: "⚪", 2: "🟩", 3: "🟦", 4: "🟪", 5: "🟧", 6: "🟥", 7: "🌈"}
+_RAR_COUNTS = {1: 90, 2: 105, 3: 110, 4: 95, 5: 55, 6: 30, 7: 15}              # جمع ۵۰۰
+_RAR_LVL = {1: (1, 7), 2: (3, 11), 3: (7, 17), 4: (12, 23), 5: (20, 28), 6: (24, 30), 7: (28, 30)}
+_RAR_POWER = {1: (0.10, 0.22), 2: (0.20, 0.38), 3: (0.35, 0.55), 4: (0.52, 0.72), 5: (0.70, 0.86), 6: (0.87, 0.97), 7: (0.97, 1.0)}
+_SLOT_SHARE = (("weapon", 0.34), ("armor", 0.28), ("charm", 0.30), ("tool", 0.08))
+_ITEM_DROP_RATE = {1: 36.0, 2: 19.0, 3: 8.5, 4: 3.6, 5: 1.4, 6: 0.55, 7: 0.16}   # درصد پایه‌ی دراپ هیولا
+
+
+def _pick_cls(rng, slot, i):
+    return _CLS_ORDER[i % 5] if slot in ("weapon", "armor") else None
+
+
+def _build_items():
+    rng = random.Random(CONTENT_SEED)
+    used_names = {v[0] for v in ITEMS.values()}
+    used_pairs = set()
+    plan = []
+    for rar, cnt in _RAR_COUNTS.items():
+        shares = [(s, int(round(cnt * p))) for s, p in _SLOT_SHARE]
+        diff = cnt - sum(c for _, c in shares)
+        shares[0] = (shares[0][0], shares[0][1] + diff)
+        for slot, c in shares:
+            plan.extend((rar, slot) for _ in range(c))
+    rng.shuffle(plan)
+    idx = {"weapon": 0, "armor": 0, "charm": 0, "tool": 0}
+    serial = 0
+    for rar, slot in plan:
+        serial += 1
+        i = idx[slot]; idx[slot] += 1
+        cls = _pick_cls(rng, slot, i)
+        if slot == "weapon":
+            bases = _WEAPON_BASES[cls]
+        elif slot == "armor":
+            bases = _ARMOR_BASES[cls]
+        elif slot == "charm":
+            bases = _CHARM_BASES
+        else:
+            bases = _TOOL_BASES
+        for _try in range(400):
+            base, ep = rng.choice(bases), rng.choice(_EPITHETS)
+            pair = (base[0], ep[0])
+            name = f"{base[2]} {base[0]} {ep[0]}"
+            if pair not in used_pairs and name not in used_names:
+                break
+        used_pairs.add(pair); used_names.add(name)
+        lo, hi = _RAR_LVL[rar]
+        lvl = rng.randint(lo, hi)
+        f_lo, f_hi = _RAR_POWER[rar]
+        cap = min(ULTRA_CAPS[slot], 48) if slot == "tool" else ULTRA_CAPS[slot]   # ابزار: سقف ۴۸ تا درآمد کار نترکه
+        power = max(2, int(round(cap * rng.uniform(f_lo, f_hi))))
+        power = min(power, cap)
+        price = int(max(300, round((power ** 1.75) * (12 + 6 * rar) / 50.0) * 50))
+        key = f"x{slot[0]}{serial:03d}"
+        desc = {"tool": f"+{power} سکه در هر کار", "weapon": f"{power}٪ شانس پیروزی بیشتر",
+                "armor": f"{power}٪ کاهش خسارت", "charm": f"{power}٪ جایزه بیشتر"}[slot]
+        ITEMS[key] = (name, slot, price, lvl, power, f"{desc} • {ep[1]} {base[1]}")
+        ITEM_REQ[key] = ("cls", cls) if cls else None
+        ITEM_RARITY[key] = _RARITY_KEY[rar]
+        DROP_ONLY_ITEMS.add(key)
+        _NEW_ITEM_KEYS.append(key)
+    return len(_NEW_ITEM_KEYS)
+
+
+_FAMILIES = [  # (فارسی، انگلیسی، ایموجی، حداقل لول، حداکثر لول)
+    ("گوبلین", "Goblin", "👺", 1, 9), ("اسکلت", "Skeleton", "💀", 3, 15), ("گرگینه", "Werewolf", "🐺", 6, 18),
+    ("غول چاق", "Ogre", "🧌", 8, 22), ("اژدهاک", "Drake", "🐲", 12, 28), ("روح سرگردان", "Wraith", "👻", 5, 25),
+    ("عنکبوت", "Spider", "🕷", 2, 16), ("مار", "Serpent", "🐍", 2, 18), ("خفاش", "Bat", "🦇", 1, 10),
+    ("موش غول‌پیکر", "Giant Rat", "🐀", 1, 6), ("خرس", "Bear", "🐻", 4, 14), ("گرگ", "Wolf", "🐺", 1, 12),
+    ("زامبی", "Zombie", "🧟", 3, 17), ("دیو", "Demon", "👹", 15, 30), ("عقرب", "Scorpion", "🦂", 5, 20),
+    ("تمساح", "Crocodile", "🐊", 5, 18), ("هارپی", "Harpy", "🦅", 8, 22), ("گارگویل", "Gargoyle", "🗿", 10, 26),
+    ("جن", "Djinn", "🧞", 10, 28), ("ققنوس‌زاد", "Phoenixling", "🔥", 14, 30), ("ترول", "Troll", "🧌", 9, 24),
+    ("روح مرداب", "Bog Spirit", "🌫", 6, 20), ("اسلایم", "Slime", "🟢", 1, 8), ("قارچ‌دیو", "Myconid", "🍄", 3, 14),
+    ("گولم", "Golem", "🪨", 7, 26), ("شبح شوالیه", "Phantom Knight", "🛡", 14, 30), ("کابوس", "Nightmare", "🌑", 16, 30),
+    ("عنکبوت یخی", "Frost Spider", "🕸", 9, 22), ("اژدهای سایه", "Shadow Drake", "🐉", 18, 30), ("لاشخور", "Vulture", "🦅", 3, 14),
+    ("مورچه‌ی آتش", "Fire Ant", "🐜", 2, 12), ("سنجاقک جنگی", "War Dragonfly", "🪰", 4, 16), ("خرچنگ سنگی", "Rock Crab", "🦀", 5, 18),
+    ("کوسه‌ی مرداب", "Marsh Shark", "🦈", 8, 22), ("گاو آتشین", "Fire Bull", "🐂", 10, 26), ("اسب سیاه", "Black Steed", "🐴", 6, 20),
+    ("هیولای دریاچه", "Lake Beast", "🦕", 9, 24), ("پروانه‌ی مرگ", "Death Moth", "🦋", 3, 14), ("کرم غول‌آسا", "Giant Worm", "🪱", 4, 18),
+    ("دزد سایه", "Shadow Thief", "🥷", 5, 20), ("جادوگر آلوده", "Corrupted Mage", "🧙", 11, 28),
+]
+_M_EPITHETS = [
+    ("جنگل", "Forest"), ("غار", "Cave"), ("مرداب", "Marsh"), ("کوهستان", "Mountain"), ("بیابان", "Desert"),
+    ("ویرانه", "Ruin"), ("یخبندان", "Frozen"), ("آتشین", "Flame"), ("تاریک", "Dark"), ("زهرآگین", "Venomous"),
+    ("خشمگین", "Raging"), ("گرسنه", "Starving"), ("کهن", "Ancient"), ("خون‌آشام", "Bloodthirsty"), ("سایه‌ای", "Shadow"),
+    ("توفانی", "Storm"), ("بلورین", "Crystal"), ("نفرین‌شده", "Cursed"), ("آهنین", "Iron"), ("طلایی", "Golden"),
+    ("نقره‌ای", "Silver"), ("سرخ", "Crimson"), ("سبز", "Verdant"), ("آبی", "Azure"), ("خاکستری", "Gray"),
+    ("وحشی", "Feral"), ("جهش‌یافته", "Mutated"), ("بی‌رحم", "Merciless"), ("خفته", "Dormant"), ("شبانه", "Nocturnal"),
+    ("کابوس‌زده", "Nightmare"), ("استخوانی", "Bone"), ("زنگ‌زده", "Rusted"), ("مه‌آلود", "Misty"), ("سنگین", "Heavy"),
+]
+_B_TITLES = [("پادشاه", "King"), ("ملکه‌ی", "Queen"), ("فرمانروای", "Lord"), ("نگهبان", "Guardian"), ("دیو", "Demon"),
+             ("اژدهای", "Dragon"), ("ساحره‌ی", "Witch"), ("شوالیه‌ی", "Knight"), ("غول", "Colossus"), ("ارباب", "Overlord"),
+             ("روح", "Spirit"), ("کابوس", "Nightmare"), ("خدای", "God"), ("طوفان‌ساز", "Stormbringer"), ("سرکرده‌ی", "Warlord"),
+             ("جلاد", "Executioner"), ("ناجی گمشده‌ی", "Lost Savior"), ("پیشگوی", "Oracle"), ("استاد", "Master"), ("شاه‌مار", "Serpent Lord")]
+_B_DOMAINS = [("مرداب‌های مرده", "Dead Marshes"), ("قله‌ی توفان", "Storm Peak"), ("جنگل سایه‌ها", "Shadow Wood"),
+              ("غارهای بلور", "Crystal Caverns"), ("صحرای سوزان", "Burning Sands"), ("دریای خون", "Blood Sea"),
+              ("برج ستاره‌ها", "Star Tower"), ("زندان ابدی", "Eternal Prison"), ("قلعه‌ی سرد", "Frozen Keep"),
+              ("کوهستان آتش", "Fire Mountain"), ("وادی گرگ‌ها", "Wolf Vale"), ("دره‌ی فراموشی", "Valley of Oblivion"),
+              ("جزیره‌ی گمشده", "Lost Isle"), ("شهر مرده", "Dead City"), ("پل شکسته", "Broken Bridge"),
+              ("معبد باستان", "Ancient Temple"), ("چاه بی‌انتها", "Bottomless Pit"), ("باغ زهر", "Venom Garden"),
+              ("کویر یخی", "Ice Waste"), ("برج استخوان", "Bone Spire"), ("دروازه‌ی جهنم", "Hellgate"),
+              ("دریاچه‌ی آینه", "Mirror Lake"), ("جنگل پژمرده", "Withered Wood"), ("تپه‌های باد", "Windy Downs"),
+              ("غار موش‌ها", "Rat Warren"), ("قلعه‌ی ابرها", "Cloud Citadel"), ("بندر شبح", "Ghost Harbor"),
+              ("حصار آتش", "Ring of Fire"), ("ویرانه‌ی خورشید", "Sun Ruins"), ("گورستان اژدها", "Dragon Graveyard")]
+_B_EMOJI = {"پادشاه": "👑", "ملکه‌ی": "👸", "فرمانروای": "🧛", "نگهبان": "🛡", "دیو": "👹", "اژدهای": "🐉", "ساحره‌ی": "🧙",
+            "شوالیه‌ی": "🏇", "غول": "🧌", "ارباب": "😈", "روح": "👻", "کابوس": "🌑", "خدای": "⚡", "طوفان‌ساز": "🌪",
+            "سرکرده‌ی": "⚔️", "جلاد": "🪓", "ناجی گمشده‌ی": "🕯", "پیشگوی": "🔮", "استاد": "🥋", "شاه‌مار": "🐍"}
+
+
+def _assign_levels(count, rng):
+    """سطح‌ها یکنواخت روی ۱..۳۰ پخش می‌شن (حدود count/30 مورد در هر سطح)."""
+    levels = [i % 30 + 1 for i in range(count)]
+    rng.shuffle(levels)
+    return levels
+
+
+def _build_monsters():
+    rng = random.Random(CONTENT_SEED + 1)
+    used = set()
+    levels = sorted(_assign_levels(500, rng))
+    k = 0
+    for lvl in levels:
+        fams = [f for f in _FAMILIES if f[3] <= lvl <= f[4]] or _FAMILIES
+        for _try in range(600):
+            fam, ep = rng.choice(fams), rng.choice(_M_EPITHETS)
+            if (fam[0], ep[0]) not in used:
+                break
+        used.add((fam[0], ep[0]))
+        k += 1
+        key = f"m{k:03d}"
+        MONSTERS[key] = {"key": key, "name": f"{fam[0]} {ep[0]}", "en": f"{ep[1]} {fam[1]}", "emoji": fam[2], "level": lvl,
+                         "family": fam[0], "hp": 40 + 22 * lvl, "power": 12 + 5 * lvl,
+                         "coins": 12 + 5 * lvl, "xp": 2 + lvl // 2, "drops": []}
+    return len(MONSTERS)
+
+
+def _build_bosses():
+    rng = random.Random(CONTENT_SEED + 2)
+    used = set(n for n, _, _ in BOSSES)
+    levels = sorted(_assign_levels(500, rng))
+    k = 0
+    for lvl in levels:
+        for _try in range(800):
+            t, d = rng.choice(_B_TITLES), rng.choice(_B_DOMAINS)
+            name = f"{t[0]} {d[0]}"
+            if name not in used:
+                break
+        used.add(name)
+        k += 1
+        key = f"b{k:03d}"
+        mult = round(0.8 + 0.9 * (rng.random() ** 1.3), 2)
+        BOSS_DATA[name] = {"key": key, "name": name, "en": f"{t[1]} of {d[1]}", "emoji": _B_EMOJI.get(t[0], "👹"),
+                           "level": lvl, "mult": mult, "drops": []}
+    return len(BOSS_DATA)
+
+
+def _assign_drops():
+    """هر آیتم جدید حداقل از دو منبع دراپ می‌شه؛ نرخ بر اساس درجه (باس‌ها ×۲.۵ بهتر از هیولاها)."""
+    rng = random.Random(CONTENT_SEED + 3)
+    mons = sorted(MONSTERS.values(), key=lambda m: m["level"])
+    bosses = sorted(BOSS_DATA.values(), key=lambda b: b["level"])
+
+    def near(pool, lvl, lo, hi):
+        c = [e for e in pool if lvl - lo <= e["level"] <= lvl + hi]
+        return c or pool
+    rot = {"m": 0, "b": 0}
+    for key in _NEW_ITEM_KEYS:
+        lvl = ITEMS[key][3]
+        tier = TIER_OF[ITEM_RARITY[key]]
+        rate = _ITEM_DROP_RATE[tier]
+        sources = []
+        if tier <= 4:
+            sources.append(("m", near(mons, lvl, 3, 6)))
+            sources.append(("m", near(mons, lvl, 3, 6)))
+        if tier >= 3:
+            sources.append(("b", near(bosses, lvl, 3, 6)))
+        if tier >= 5:
+            sources.append(("b", near(bosses, lvl, 4, 6)))
+        for kind, pool in sources:
+            e = pool[rot[kind] % len(pool)]
+            rot[kind] += rng.randint(1, 3)
+            r = round(rate * (2.5 if kind == "b" else 1.0), 2)
+            if not any(d[0] == key for d in e["drops"]):
+                e["drops"].append((key, r))
+    # هر هیولا/باس بدون دراپ، حداقل یک آیتم هم‌سطح می‌گیره تا جدول خالی نمونه
+    lvl_items = {}
+    for key in _NEW_ITEM_KEYS:
+        lvl_items.setdefault(ITEMS[key][3], []).append(key)
+    for kind, pool in (("m", mons), ("b", bosses)):
+        for e in pool:
+            if not e["drops"]:
+                for span in (4, 8, 15, 30):
+                    cands = [k for l in range(max(1, e["level"] - span), min(30, e["level"] + span) + 1) for k in lvl_items.get(l, [])
+                             if TIER_OF[ITEM_RARITY[k]] <= (5 if kind == "m" else 6)]
+                    if cands:
+                        break
+                if cands:
+                    k = rng.choice(cands)
+                    t = TIER_OF[ITEM_RARITY[k]]
+                    e["drops"].append((k, round(_ITEM_DROP_RATE[t] * (2.5 if kind == "b" else 1.0), 2)))
+    for e in mons + bosses:
+        e["drops"].sort(key=lambda d: -d[1])
+
+
+_n_items = _build_items()
+_n_mon = _build_monsters()
+_n_boss = _build_bosses()
+_assign_drops()
+for _nm, _d in list(BOSS_DATA.items()):                # باس‌های جدید توی استخر باس گروه
+    BOSSES.append((_nm, _d["emoji"], _d["mult"]))
+BOSS_LEVEL = {nm: d["level"] for nm, d in BOSS_DATA.items()}
+
+
+def drops_for_boss(name):
+    """جدول دراپ باس: داده‌ی اختصاصی یا برای باس‌های قدیمی/جهانی یک جدول پایدار (از روی اسم)."""
+    d = BOSS_DATA.get(name)
+    if d:
+        return d["drops"]
+    rng = random.Random(f"{CONTENT_SEED}:{name}")
+    pool = [k for k in _NEW_ITEM_KEYS if TIER_OF[ITEM_RARITY[k]] >= 3]
+    picks = rng.sample(pool, 5)
+    return sorted([(k, round(_ITEM_DROP_RATE[TIER_OF[ITEM_RARITY[k]]] * 2.5, 2)) for k in picks], key=lambda x: -x[1])
+
+
+def pick_boss(avg_level):
+    """باس گروه رو متناسب با میانگین لول گروه انتخاب می‌کنه (باس‌های قدیمی هم هستن)."""
+    lv = max(1, int(avg_level))
+    cands = [b for b in BOSSES if BOSS_LEVEL.get(b[0], lv) <= lv + 3 and BOSS_LEVEL.get(b[0], lv) >= lv - 6]
+    return random.choice(cands or BOSSES)
+
+
+def roll_drops(table, mult=1.0):
+    """جدول [(کلید, درصد)] رو می‌چرخونه و کلیدهای افتاده رو برمی‌گردونه."""
+    return [k for k, pct in table if random.random() * 100 < min(95.0, pct * mult)]
+# ---------------- END v23 content ----------------
+
+
+# ============================================================================
+# v23: قدرت کل + پروفایل شو آف (کوتاه) + لیدربورد یکپارچه (تب‌ها، رتبه‌ی خودت، ▲▼، جایزه‌ی هفتگی)
+# ============================================================================
+for _ddl in (
+    "CREATE TABLE IF NOT EXISTS lb_snap(day INTEGER NOT NULL, board TEXT NOT NULL, ent INTEGER NOT NULL, rnk INTEGER NOT NULL, PRIMARY KEY(day, board, ent))",
+    "CREATE TABLE IF NOT EXISTS lb_champions(week INTEGER NOT NULL, board TEXT NOT NULL, user_id INTEGER NOT NULL, rnk INTEGER NOT NULL, PRIMARY KEY(week, board, rnk))",
+    "CREATE TABLE IF NOT EXISTS ga_rank(user_id INTEGER PRIMARY KEY, gp INTEGER NOT NULL DEFAULT 0, quests_done INTEGER NOT NULL DEFAULT 0, "
+    "kills INTEGER NOT NULL DEFAULT 0, boss_kills INTEGER NOT NULL DEFAULT 0, last_hunt REAL NOT NULL DEFAULT 0, day INTEGER NOT NULL DEFAULT 0, "
+    "day_done INTEGER NOT NULL DEFAULT 0)",
+):
+    db.execute(_ddl)
+
+SPECIAL_TITLES.update({"lb_loot": "🥷 سلطان غنیمت هفته", "lb_arena": "🏟 فرمانده‌ی آرنای هفته"})
+POWER_CACHE_TTL = 300
+LB_CACHE_TTL = 60
+LB_PAGE = 10
+LB_CHAMPION_COINS = [5000, 3000, 1500]
+
+
+def ga_tag(uid):
+    """جای‌گیر؛ در بخش گیلد ماجراجویان دوباره تعریف می‌شه."""
+    return ""
+
+
+# ---------------------------------------------------------------- قدرت کل
+def total_power(uid):
+    u = user_by_id(uid)
+    if not u or not has_char(u):
+        return 0
+    eq = equipped_items(uid)
+    gear = sum(enhanced_power(uid, eq[s]) for s in ("weapon", "armor", "charm") if eq.get(s) in ITEMS)
+    pet = active_pet(uid)
+    pet_lvl = pet_level(pet["xp"]) if pet and pet["species"] in SPECIES else 0
+    return int(2 * level_of(u["xp"]) + gear + pet_lvl + 5 * (u["prestige"] or 0) + (5 if u["cls"] == "warrior" else 0))
+
+
+_power_cache = {"ts": 0.0, "rows": [], "idx": {}}
+
+
+def power_rows():
+    now = time.time()
+    if now - _power_cache["ts"] > POWER_CACHE_TTL or not _power_cache["rows"]:
+        rows = []
+        for r in db.execute("SELECT id, name FROM users WHERE cls<>'' AND id NOT IN (SELECT user_id FROM banned)").fetchall():
+            try:
+                rows.append({"id": r["id"], "name": r["name"], "val": total_power(r["id"])})
+            except Exception:
+                logging.exception("power calc failed for %s", r["id"])
+        rows.sort(key=lambda x: (-x["val"], x["id"]))
+        _power_cache.update(ts=now, rows=rows, idx={x["id"]: i + 1 for i, x in enumerate(rows)})
+    return _power_cache["rows"]
+
+
+def power_rank(uid):
+    power_rows()
+    return _power_cache["idx"].get(uid)
+
+
+def power_cache_reset():
+    _power_cache["ts"] = 0.0
+
+
+# ---------------------------------------------------------------- پروفایل شو آف
+def status_page1(u):
+    uid, lvl = u["id"], level_of(u["xp"])
+    ct = equipped_title(uid)
+    race = RACES.get(u["race"])
+    if lvl >= LEVEL_CAP:
+        xp_line = f"✨ <b>حداکثر لول</b> 👑  ({u['xp']:,} XP)"
+    else:
+        base, nxt = xp_for_level(lvl), xp_for_level(lvl + 1)
+        pct = max(0, min(100, int(100 * (u["xp"] - base) / max(1, nxt - base))))
+        xp_line = f"✨ {bar(u['xp'] - base, nxt - base)} {pct}٪ تا لول {lvl + 1}"
+    power = total_power(uid)
+    rank = power_rank(uid)
+    eq = equipped_items(uid)
+    gear = []
+    for slot in ("weapon", "armor", "charm", "tool"):
+        key = eq.get(slot)
+        if key in ITEMS:
+            gear.append(f"{SLOT_LABELS[slot]}: {html.escape(gear_name(uid, key))} • <b>{enhanced_power(uid, key)}</b>")
+    pet = active_pet(uid)
+    pet_line = ""
+    if pet and pet["species"] in SPECIES:
+        pet_line = f"🐾 {SPECIES[pet['species']][0]} <b>{html.escape(pet['name'])}</b> (لول {pet_level(pet['xp'])})"
+    gtag = ga_tag(uid)
+    bank = _bank_amount(uid)
+    rank_txt = f"  •  🏆 جهانی <b>#{rank:,}</b>" if rank else ""
+    head = f"🎭 {CLASSES[u['cls']][0]}" + (f"  •  🧬 {race[0]} {race[1]}" if race else "") + f"  •  ⭐ لول <b>{lvl}</b>"
+    return "\n".join([
+        "╔════════ 🌌 <b>ELDORIA</b> 🌌 ════════╗",
+        f"👑 <b>{html.escape(u['name'])}</b>  {GENDERS.get(u['gender'], '')}"
+        + (f"  <b>{stars(u['prestige'])}</b>" if u["prestige"] else ""),
+        *([f"🎖 <b>{html.escape(ct)}</b>"] if ct else []),
+        head,
+        xp_line,
+        LINE,
+        f"💪 <b>قدرت کل: {power:,}</b>{rank_txt}",
+        LINE,
+        *(gear or ["🎒 هنوز چیزی تجهیز نکردی؛ «فروشگاه» یا «شکار»"]),
+        *([pet_line] if pet_line else []),
+        *([gtag] if gtag else []),
+        LINE,
+        f"💰 <b>{u['coins']:,}</b> سکه  •  🏦 {bank:,}",
+        f"🆔 <code>{ensure_hero_code(uid)}</code>  •  برای جزئیات: ▶️",
+    ])
+
+
+# ---------------------------------------------------------------- لیدربورد
+LB_BOARDS = [  # (کلید، ایموجی، برچسب، هفتگی_ممکن، همیشگی_ممکن، واحد)
+    ("power", "🏆", "قدرت", False, True, "user"), ("level", "⭐", "لول", False, True, "user"),
+    ("wealth", "💰", "ثروت", False, True, "user"), ("arena", "⚔️", "آرنا", True, False, "user"),
+    ("duel", "🥊", "دوئل", False, True, "user"), ("fame", "🔥", "شهرت", False, True, "user"),
+    ("loot", "🥷", "غنیمت", True, True, "user"), ("pets", "🐾", "همراه", False, True, "user"),
+    ("abyss", "⛏", "پرتگاه", False, True, "user"), ("guild", "🏯", "گیلد", False, True, "guild"),
+    ("city", "🏰", "شهر", False, True, "chat"), ("season", "🌸", "فصل", False, True, "user"),
+    ("groups", "🌟", "گروه‌ها", True, False, "chat"), ("hall", "👑", "تالار", False, True, "user"),
+]
+LB_BY_KEY = {b[0]: b for b in LB_BOARDS}
+_lb_cache = {}
+
+
+def _week_start_day(now=None):
+    d = tehran_day(now)
+    return d - ((d - 2) % 7)
+
+
+def _not_banned():
+    return "id NOT IN (SELECT user_id FROM banned)"
+
+
+def lb_rows(board, period):
+    """همه‌ی ردیف‌ها (مرتب‌شده): [{id, name, val, txt}] — بدون فیلتر دامنه."""
+    nb = _not_banned()
+    q = lambda sql, *a: db.execute(sql, a).fetchall()
+    if board == "power":
+        return [dict(r, txt=f"{r['val']:,} قدرت") for r in power_rows()]
+    if board == "level":
+        return [{"id": r["id"], "name": r["name"], "val": r["prestige"] * 10_000_000 + r["xp"],
+                 "txt": f"لول {level_of(r['xp'])}" + (f" {stars(r['prestige'])}" if r["prestige"] else "")}
+                for r in q(f"SELECT id,name,xp,prestige FROM users WHERE cls<>'' AND {nb} ORDER BY prestige DESC, xp DESC")]
+    if board == "wealth":
+        return [{"id": r["id"], "name": r["name"], "val": r["t"], "txt": f"{r['t']:,} سکه"}
+                for r in q("SELECT u.id,u.name,u.coins+COALESCE(b.amount,0) t FROM users u LEFT JOIN bank b ON b.user_id=u.id "
+                           "WHERE u.cls<>'' AND u.id NOT IN (SELECT user_id FROM banned) ORDER BY t DESC")]
+    if board == "arena":
+        return [{"id": r["user_id"], "name": r["name"], "val": r["pts"], "txt": f"{r['pts']:,} امتیاز • {r['wins']} برد"}
+                for r in q("SELECT a.user_id,u.name,a.pts,a.wins FROM arena a JOIN users u ON u.id=a.user_id "
+                           "WHERE a.week=? AND a.pts>0 ORDER BY a.pts DESC", week_id())]
+    if board == "duel":
+        return [{"id": r["id"], "name": r["name"], "val": r["duel_wins"], "txt": f"{r['duel_wins']} برد • {r['duel_losses']} باخت"}
+                for r in q(f"SELECT id,name,duel_wins,duel_losses FROM users WHERE duel_wins>0 AND {nb} ORDER BY duel_wins DESC, duel_losses ASC")]
+    if board == "fame":
+        return [{"id": r["id"], "name": r["name"], "val": r["fame"], "txt": f"{r['fame']:,} شهرت"}
+                for r in q(f"SELECT id,name,fame FROM users WHERE fame>0 AND {nb} ORDER BY fame DESC")]
+    if board == "loot":
+        lo = _week_start_day() if period == "week" else 0
+        return [{"id": r["user_id"], "name": r["name"], "val": r["s"], "txt": f"{r['s']:,} سکه غنیمت"}
+                for r in q("SELECT r.user_id,u.name,SUM(r.stolen) s FROM rob_daily r JOIN users u ON u.id=r.user_id "
+                           "WHERE r.day>=? AND r.stolen>0 GROUP BY r.user_id ORDER BY s DESC", lo)]
+    if board == "pets":
+        out = []
+        for r in q("SELECT p.user_id,u.name,p.species,p.name pn,MAX(p.xp) mx FROM pets p JOIN users u ON u.id=p.user_id "
+                   "GROUP BY p.user_id ORDER BY mx DESC"):
+            if r["species"] in SPECIES:
+                out.append({"id": r["user_id"], "name": r["name"], "val": r["mx"],
+                            "txt": f"{SPECIES[r['species']][0]} {r['pn']} • لول {pet_level(r['mx'])}"})
+        return out
+    if board == "abyss":
+        return [{"id": r["user_id"], "name": r["name"], "val": r["deepest"] * 1000 + r["bosses_defeated"],
+                 "txt": f"طبقه‌ی {r['deepest']} • {r['bosses_defeated']} باس"}
+                for r in q("SELECT a.user_id,u.name,a.deepest,a.bosses_defeated FROM abyss_players a JOIN users u ON u.id=a.user_id "
+                           "WHERE a.deepest>0 ORDER BY a.deepest DESC, a.bosses_defeated DESC")]
+    if board == "guild":
+        return [{"id": r["id"], "name": f"{r['emblem'] or '🏯'} {r['name']}", "val": r["gp"] * 1000 + r["n"],
+                 "txt": f"{r['gp']:,} GP • {r['n']} عضو"}
+                for r in q("SELECT g.id,g.name,COALESCE(g.emblem,'') emblem,COUNT(DISTINCT gm.user_id) n,COALESCE(SUM(r.gp),0) gp "
+                           "FROM guilds g LEFT JOIN guild_members gm ON gm.guild_id=g.id LEFT JOIN ga_rank r ON r.user_id=gm.user_id "
+                           "GROUP BY g.id ORDER BY gp DESC, n DESC")]
+    if board == "city":
+        return [{"id": r["chat_id"], "name": r["nm"] or "شهر بی‌نام", "val": r["level"] * 100000 + r["renown"],
+                 "txt": f"سطح {r['level']} • شهرت {r['renown']:,}"}
+                for r in q("SELECT c.chat_id,c.level,COALESCE(NULLIF(cp.name,''),ch.title) nm,COALESCE(cp.renown,0) renown "
+                           "FROM cities c LEFT JOIN city_profiles cp ON cp.chat_id=c.chat_id LEFT JOIN chats ch ON ch.chat_id=c.chat_id "
+                           "WHERE c.level>0 ORDER BY c.level DESC, renown DESC")]
+    if board == "season":
+        return [{"id": r["user_id"], "name": r["name"], "val": r["pts"], "txt": f"{r['pts']:,} امتیاز فصل"}
+                for r in q("SELECT sp.user_id,u.name,sp.pts FROM season_points sp JOIN users u ON u.id=sp.user_id "
+                           "WHERE sp.season=? AND sp.pts>0 ORDER BY sp.pts DESC", season_now()["no"])]
+    if board == "groups":
+        return [{"id": r["chat_id"], "name": r["nm"] or "گروه بی‌نام", "val": r["points"], "txt": f"{r['points']:,} امتیاز"}
+                for r in q("SELECT g.chat_id,g.points,COALESCE(c.title,'') nm FROM group_points g LEFT JOIN chats c ON c.chat_id=g.chat_id "
+                           "WHERE g.week=? AND g.points>0 ORDER BY g.points DESC", week_id())]
+    if board == "hall":
+        return [{"id": r["user_id"], "name": r["name"], "val": r["c"], "txt": f"{r['c']} بار قهرمان هفته"}
+                for r in q("SELECT c.user_id,u.name,COUNT(*) c FROM lb_champions c JOIN users u ON u.id=c.user_id "
+                           "GROUP BY c.user_id ORDER BY c DESC, MAX(c.week) DESC")]
+    return []
+
+
+def _lb_scope_ids(chat_id):
+    return {r[0] for r in db.execute("SELECT user_id FROM chat_players WHERE chat_id=? AND ts>?", (chat_id, time.time() - 30 * 86400)).fetchall()}
+
+
+def lb_get(board, scope, period, chat_id):
+    kind = LB_BY_KEY[board][5]
+    ttl = POWER_CACHE_TTL if board == "power" else LB_CACHE_TTL
+    ckey = (board, period, scope if (kind == "user" and scope == "group") else "g", chat_id if scope == "group" and kind == "user" else 0)
+    hit = _lb_cache.get(ckey)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    rows = lb_rows(board, period)
+    if kind == "user" and scope == "group":
+        ids = _lb_scope_ids(chat_id)
+        rows = [r for r in rows if r["id"] in ids]
+    if len(_lb_cache) > 400:
+        _lb_cache.clear()
+    _lb_cache[ckey] = (time.time(), rows)
+    return rows
+
+
+def _lb_movement(board, rows):
+    """▲▼ نسبت به دیروز (فقط نمای جهانی/همیشگی)؛ اسنپ‌شات امروز اگه نبود ذخیره می‌شه."""
+    today = tehran_day()
+    have = db.execute("SELECT 1 FROM lb_snap WHERE day=? AND board=? LIMIT 1", (today, board)).fetchone()
+    if not have and rows:
+        with tx():
+            for i, r in enumerate(rows[:50]):
+                db.execute("INSERT OR IGNORE INTO lb_snap(day,board,ent,rnk) VALUES(?,?,?,?)", (today, board, r["id"], i + 1))
+            db.execute("DELETE FROM lb_snap WHERE day<?", (today - 14,))
+    prev_day = db.execute("SELECT MAX(day) FROM lb_snap WHERE board=? AND day<?", (board, today)).fetchone()[0]
+    prev = {}
+    if prev_day is not None:
+        prev = {r["ent"]: r["rnk"] for r in db.execute("SELECT ent,rnk FROM lb_snap WHERE day=? AND board=?", (prev_day, board))}
+    return prev, prev_day is not None
+
+
+def lb_text(board, scope, period, chat_id, viewer, page):
+    b = LB_BY_KEY[board]
+    emoji, label, can_w, can_a, kind = b[1], b[2], b[3], b[4], b[5]
+    if period == "week" and not can_w:
+        period = "all"
+    if period == "all" and not can_a:
+        period = "week"
+    rows = lb_get(board, scope, period, chat_id)
+    pages = max(1, (len(rows) + LB_PAGE - 1) // LB_PAGE)
+    page = max(0, min(page, pages - 1))
+    scope_label = "جهانی 🌍" if (scope == "global" or kind != "user") else "این گروه 👥"
+    per_label = "هفتگی 📅" if period == "week" else "همیشگی ♾"
+    lines = [f"╔═══ {emoji} <b>لیدربورد {label}</b> ═══╗", f"{scope_label}  •  {per_label}", LINE]
+    movement, has_prev = ({}, False)
+    if scope == "global" and period == "all" and rows:
+        movement, has_prev = _lb_movement(board, rows)
+    medals = ["🥇", "🥈", "🥉"]
+    if not rows:
+        lines.append("هنوز کسی توی این رده‌بندی نیست؛ اولین نفر تو باش! 🔥")
+    for i, r in enumerate(rows[page * LB_PAGE:(page + 1) * LB_PAGE]):
+        pos = page * LB_PAGE + i + 1
+        mark = medals[pos - 1] if pos <= 3 else f"<b>{pos}.</b>"
+        extra = ""
+        if kind == "user":
+            u = user_by_id(r["id"])
+            if u and u["cls"]:
+                extra = " " + CLASSES[u["cls"]][0].split()[0]
+        mv = ""
+        if movement or has_prev:
+            old = movement.get(r["id"])
+            mv = " 🆕" if old is None and has_prev else ("" if old is None else (f" ▲{old - pos}" if old > pos else (f" ▼{pos - old}" if old < pos else " ➖")))
+        lines.append(f"{mark} {html.escape(str(r['name']))}{extra} — {html.escape(r['txt'])}{mv}")
+    mine = None
+    if kind == "user":
+        mine = next(((i + 1, r) for i, r in enumerate(rows) if r["id"] == viewer), None)
+    elif kind == "guild":
+        g = db.execute("SELECT guild_id FROM guild_members WHERE user_id=?", (viewer,)).fetchone()
+        if g:
+            mine = next(((i + 1, r) for i, r in enumerate(rows) if r["id"] == g["guild_id"]), None)
+    elif kind == "chat":
+        mine = next(((i + 1, r) for i, r in enumerate(rows) if r["id"] == chat_id), None)
+    lines.append(LINE)
+    if mine:
+        pos, r = mine
+        gap = ""
+        if pos > 1 and board in ("power", "wealth", "arena", "loot", "fame", "duel", "season", "groups"):
+            d = rows[pos - 2]["val"] - r["val"]
+            if d > 0:
+                gap = f" • {d:,} تا نفر بالایی"
+        lines.append(f"📍 رتبه‌ی {'تو' if kind == 'user' else 'شما'}: <b>#{pos:,}</b> از {len(rows):,}{gap}")
+    elif kind == "user":
+        lines.append("📍 هنوز توی این رده‌بندی نیستی؛ فعال باش!")
+    lines.append(f"صفحه {page + 1} از {pages}")
+    return "\n".join(lines), page, pages, period
+
+
+def lb_markup(owner, board, scope, period, page, pages):
+    b = LB_BY_KEY[board]
+    kind = b[5]
+    rows, row = [], []
+    for k, emoji, label, *_ in LB_BOARDS:
+        row.append(Btn(("• " if k == board else "") + emoji, f"lb:{owner}:{k}:{scope[0]}:{period[0]}:0"))
+        if len(row) == 7:
+            rows.append(row); row = []
+    if row:
+        rows.append(row)
+    ctl = []
+    if kind == "user":
+        ctl.append(Btn("🌍 جهانی" if scope != "global" else "✅ جهانی", f"lb:{owner}:{board}:g:{period[0]}:0"))
+        ctl.append(Btn("👥 این گروه" if scope != "group" else "✅ این گروه", f"lb:{owner}:{board}:c:{period[0]}:0"))
+    if b[3] and b[4]:
+        ctl.append(Btn("📅 هفتگی" if period != "week" else "✅ هفتگی", f"lb:{owner}:{board}:{scope[0]}:w:0"))
+        ctl.append(Btn("♾ همیشگی" if period != "all" else "✅ همیشگی", f"lb:{owner}:{board}:{scope[0]}:a:0"))
+    if ctl:
+        rows.append(ctl)
+    nav = []
+    if page > 0:
+        nav.append(Btn("◀️", f"lb:{owner}:{board}:{scope[0]}:{period[0]}:{page - 1}"))
+    if page < pages - 1:
+        nav.append(Btn("▶️", f"lb:{owner}:{board}:{scope[0]}:{period[0]}:{page + 1}"))
+    if nav:
+        rows.append(nav)
+    return Markup(rows)
+
+
+def lb_view(owner, board, scope_c, period_c, page, chat_id):
+    scope = "group" if scope_c == "c" else "global"
+    period = "week" if period_c == "w" else "all"
+    if board not in LB_BY_KEY:
+        board = "power"
+    text, page, pages, period = lb_text(board, scope, period, chat_id, owner, page)
+    return text, lb_markup(owner, board, scope, period, page, pages)
+
+
+async def _lb_send(update, board, period="all"):
+    chat = update.effective_chat
+    owner = update.effective_user.id
+    in_group = chat.type in ("group", "supergroup")
+    default_period = "week" if (not LB_BY_KEY[board][4]) else period
+    text, kb = lb_view(owner, board, "c" if in_group and LB_BY_KEY[board][5] == "user" else "g", default_period[0], 0, chat.id)
+    await update.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
+
+
+@command("لیدربورد", "leaderboard", "lb", "رده بندی", "رده‌بندی", "برترین ها", "برترین‌ها", "رتبه بندی", "رتبه‌بندی")
+async def cmd_leaderboard(update, ctx, args):
+    board = "power"
+    if args:
+        a = args[0].strip().lower()
+        for k, emoji, label, *_ in LB_BOARDS:
+            if a in (k, label, label.replace("‌", ""), emoji):
+                board = k
+                break
+    await _lb_send(update, board)
+
+
+def _lb_alias(board):
+    async def handler(update, ctx, args):
+        await _lb_send(update, board)
+    handler.__name__ = f"cmd_lb_{board}"
+    return handler
+
+
+_LB_OLD_COMMANDS = {"cmd_top": "level", "cmd_rich": "wealth", "cmd_top_duels": "duel", "cmd_top_cities": "city",
+                    "cmd_season_top": "season", "cmd_top_pets": "pets", "cmd_hof": "hall", "cmd_top_groups": "groups",
+                    "cmd_group_week_top": "groups", "cmd_fame_top": "fame", "cmd_arena_top": "arena", "cmd_abyss_rank": "abyss"}
+for _old_fn, _board in _LB_OLD_COMMANDS.items():
+    _names = [k for k, c in REGISTRY.items() if c.fn.__name__ == _old_fn]
+    for _k in _names:
+        del REGISTRY[_k]
+    if _names:
+        command(*_names)(_lb_alias(_board))
+
+
+# ---------------------------------------------------------------- جایزه‌ی هفتگی
+def _lb_award(week, board, top_ids, title_key):
+    with tx():
+        for rank, uid in enumerate(top_ids[:3]):
+            if not user_by_id(uid):
+                continue
+            add_coins(uid, LB_CHAMPION_COINS[rank])
+            db.execute("INSERT OR REPLACE INTO lb_champions(week,board,user_id,rnk) VALUES(?,?,?,?)", (week, board, uid, rank + 1))
+            note = f"🏆 رتبه‌ی {rank + 1} لیدربورد {LB_BY_KEY[board][2]} هفته‌ی گذشته!\n💰 +{LB_CHAMPION_COINS[rank]:,} سکه"
+            if rank == 0 and title_key:
+                db.execute("INSERT OR IGNORE INTO cosmetics(user_id,kind,key) VALUES(?,?,?)", (uid, "title", title_key))
+                note += f"\n🎖 لقب «{SPECIAL_TITLES[title_key]}» باز شد."
+            notify(uid, note)
+
+
+_weekly_tick_v22 = weekly_tick
+
+
+def weekly_tick():
+    prev, snap = meta_get("week_cur"), None
+    try:
+        if prev is not None and int(prev) != week_id():
+            start_cur = _week_start_day()
+            loot = [r["user_id"] for r in db.execute(
+                "SELECT user_id,SUM(stolen) s FROM rob_daily WHERE day>=? AND day<? AND stolen>0 GROUP BY user_id ORDER BY s DESC LIMIT 3",
+                (start_cur - 7, start_cur)).fetchall()]
+            arena = [r["user_id"] for r in db.execute(
+                "SELECT user_id FROM arena WHERE week=? AND pts>0 ORDER BY pts DESC LIMIT 3", (int(prev),)).fetchall()]
+            snap = (int(prev), loot, arena)
+    except Exception:
+        logging.exception("lb weekly pre-read failed")
+    _weekly_tick_v22()
+    try:
+        if snap:
+            wk, loot, arena = snap
+            _lb_award(wk, "loot", loot, "lb_loot")
+            _lb_award(wk, "arena", arena, "lb_arena")
+    except Exception:
+        logging.exception("lb weekly award failed")
+# ---------------- END v23 social ----------------
+
+
+# ============================================================================
+# v23: گیلد ماجراجویان (سبک انیمه‌ی ایسکای): رتبه‌ی F تا S، کارت ماجراجو، تابلوی مأموریت، شکار هیولا، ریدِ باس گیلد
+# «انجمن» حالا «گیلد» اسم داره؛ ساخت گیلد سفارشی (اسم، نشان، شعار) از لول ۲۰.
+# ============================================================================
+GUILD_CREATE_LEVEL = 20
+GA_RANKS = [("F", 0, "🟫"), ("E", 150, "🟩"), ("D", 500, "🟦"), ("C", 1400, "🟪"), ("B", 3500, "🟧"), ("A", 8000, "🟥"), ("S", 18000, "🌈")]
+GA_BANDS = [(1, 5), (6, 10), (11, 15), (16, 20), (21, 25), (26, 28), (29, 30)]     # بازه‌ی لول هیولا برای هر رتبه
+GA_QUEST_COINS = [250, 500, 900, 1500, 2500, 4000, 6500]
+GA_QUEST_GP = [20, 35, 60, 100, 160, 260, 400]
+GA_QUEST_XP = [20, 35, 55, 80, 110, 150, 200]
+GA_MAX_ACTIVE = 3
+GA_DAILY_DONE_CAP = 6
+GA_HUNT_COOLDOWN = 300
+GA_HUNT_MIN_LEVEL = 3
+GA_RAID_COOLDOWN = 1200
+GA_RAID_TTL = 24 * 3600
+
+for _ddl in (
+    "CREATE TABLE IF NOT EXISTS ga_quests(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, day INTEGER NOT NULL, "
+    "rnk INTEGER NOT NULL, monster TEXT NOT NULL, need INTEGER NOT NULL, got INTEGER NOT NULL DEFAULT 0, "
+    "coins INTEGER NOT NULL, gp INTEGER NOT NULL, xp INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'offer')",
+    "CREATE TABLE IF NOT EXISTS ga_raid(guild_id INTEGER PRIMARY KEY, boss TEXT NOT NULL, hp INTEGER NOT NULL, max_hp INTEGER NOT NULL, "
+    "started REAL NOT NULL, expires REAL NOT NULL, day INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS ga_raid_hits(guild_id INTEGER NOT NULL, day INTEGER NOT NULL, user_id INTEGER NOT NULL, "
+    "dmg INTEGER NOT NULL DEFAULT 0, hits INTEGER NOT NULL DEFAULT 0, last REAL NOT NULL DEFAULT 0, PRIMARY KEY(guild_id, day, user_id))",
+):
+    db.execute(_ddl)
+for _col, _def in (("emblem", "TEXT DEFAULT ''"), ("motto", "TEXT DEFAULT ''")):
+    try:
+        db.execute(f"ALTER TABLE guilds ADD COLUMN {_col} {_def}")
+    except Exception:
+        pass            # ستون از قبل هست
+
+
+# ---------------------------------------------------------------- رتبه و کارت
+def ga_row(uid):
+    db.execute("INSERT OR IGNORE INTO ga_rank(user_id) VALUES(?)", (uid,))
+    return db.execute("SELECT * FROM ga_rank WHERE user_id=?", (uid,)).fetchone()
+
+
+def ga_rank_index(gp):
+    idx = 0
+    for i, (_l, th, _e) in enumerate(GA_RANKS):
+        if gp >= th:
+            idx = i
+    return idx
+
+
+def ga_rank_of(uid):
+    gp = ga_row(uid)["gp"]
+    i = ga_rank_index(gp)
+    return i, GA_RANKS[i][0], GA_RANKS[i][2], gp
+
+
+def ga_add_gp(uid, n):
+    ga_row(uid)
+    db.execute("UPDATE ga_rank SET gp=gp+? WHERE user_id=?", (n, uid))
+
+
+def ga_tag(uid):
+    g = guild_of(uid)
+    if not g:
+        return ""
+    _i, letter, emoji, gp = ga_rank_of(uid)
+    return f"🏯 گیلد <b>{html.escape(g['name'])}</b> • {emoji} رتبه‌ی <b>{letter}</b> ({gp:,} GP)"
+
+
+def _ga_members(gid):
+    return [r["user_id"] for r in db.execute("SELECT user_id FROM guild_members WHERE guild_id=?", (gid,)).fetchall()]
+
+
+def ga_card_text(uid):
+    u = user_by_id(uid)
+    row = ga_row(uid)
+    i, letter, emoji, gp = ga_rank_of(uid)
+    g = guild_of(uid)
+    nxt = GA_RANKS[i + 1] if i + 1 < len(GA_RANKS) else None
+    lines = ["╔═════ 🪪 <b>کارت ماجراجو</b> ═════╗", f"👤 <b>{html.escape(u['name'])}</b> • {CLASSES[u['cls']][0]} • لول {level_of(u['xp'])}",
+             f"{emoji} رتبه: <b>{letter}</b> • ✨ {gp:,} GP"]
+    if nxt:
+        lines.append(f"{bar(gp - GA_RANKS[i][1], nxt[1] - GA_RANKS[i][1])} {nxt[1] - gp:,} GP تا رتبه‌ی {nxt[0]}")
+    else:
+        lines.append("👑 بالاترین رتبه‌ی گیلد!")
+    lines.append(LINE)
+    if g:
+        gr = db.execute("SELECT emblem,motto FROM guilds WHERE id=?", (g["id"],)).fetchone()
+        lines.append(f"{(gr['emblem'] if gr and gr['emblem'] else '🏯')} گیلد <b>{html.escape(g['name'])}</b> ({'رهبر' if g['role'] == 'owner' else ('معاون' if g['role'] == 'deputy' else 'عضو')})")
+        if gr and gr["motto"]:
+            lines.append(f"«{html.escape(gr['motto'])}»")
+    else:
+        lines.append("🏯 عضو هیچ گیلدی نیستی؛ «گیلد‌ها» یا «ساخت گیلد» (لول ۲۰)")
+    lines.append(f"📜 مأموریت انجام‌شده: <b>{row['quests_done']}</b> • 🗡 هیولا شکارشده: <b>{row['kills']}</b> • 🐉 باس: <b>{row['boss_kills']}</b>")
+    active = db.execute("SELECT * FROM ga_quests WHERE user_id=? AND state='active' ORDER BY id", (uid,)).fetchall()
+    if active:
+        lines.append(LINE)
+        lines.append("📋 مأموریت‌های فعال:")
+        for q in active:
+            m = MONSTERS.get(q["monster"])
+            lines.append(f"• {m['emoji']} {m['name']}: {q['got']}/{q['need']}")
+    lines.append(LINE)
+    lines.append("«تابلو» مأموریت • «شکار» نبرد • «باس گیلد» ریدِ گروهی")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- تابلوی مأموریت
+def ga_offers(uid):
+    day = tehran_day()
+    have = db.execute("SELECT COUNT(*) FROM ga_quests WHERE user_id=? AND day=?", (uid, day)).fetchone()[0]
+    if have:
+        return
+    ridx = ga_rank_of(uid)[0]
+    rng = random.Random(f"ga:{uid}:{day}")
+    ranks = [ridx, ridx, max(0, ridx - 1), max(0, ridx - 1), min(6, ridx + 1)]
+    with tx():
+        for r in ranks:
+            lo, hi = GA_BANDS[r]
+            pool = [m for m in MONSTERS.values() if lo <= m["level"] <= hi]
+            m = rng.choice(pool)
+            need = rng.randint(4, 9)
+            bonus = 1.25 if r > ridx else 1.0
+            db.execute("INSERT INTO ga_quests(user_id,day,rnk,monster,need,coins,gp,xp) VALUES(?,?,?,?,?,?,?,?)",
+                       (uid, day, r, m["key"], need, int(GA_QUEST_COINS[r] * bonus), int(GA_QUEST_GP[r] * bonus), GA_QUEST_XP[r]))
+
+
+def ga_board_view(uid):
+    ga_offers(uid)
+    day = tehran_day()
+    qs = db.execute("SELECT * FROM ga_quests WHERE user_id=? AND day=? ORDER BY rnk DESC, id", (uid, day)).fetchall()
+    row = ga_row(uid)
+    done_today = row["day_done"] if row["day"] == day else 0
+    i, letter, emoji, gp = ga_rank_of(uid)
+    lines = ["📜 <b>تابلوی مأموریت‌های گیلد</b>", f"{emoji} رتبه‌ی تو: <b>{letter}</b>  •  انجام امروز: {done_today}/{GA_DAILY_DONE_CAP}", LINE]
+    rows = []
+    for q in qs:
+        m = MONSTERS[q["monster"]]
+        tag = {"offer": "", "active": " 🔥فعال", "done": " ✅انجام شد"}[q["state"]]
+        lines.append(f"{GA_RANKS[q['rnk']][2]}<b>{GA_RANKS[q['rnk']][0]}</b> • {m['emoji']} {html.escape(m['name'])} × {q['need']}{tag}\n"
+                     f"   💰 {q['coins']:,} • ✨ {q['gp']} GP • لول هیولا {m['level']}" + (f" • {q['got']}/{q['need']}" if q["state"] == "active" else ""))
+        if q["state"] == "offer":
+            rows.append([Btn(f"✅ قبول: {m['emoji']} {m['name']} × {q['need']}", f"ga:{uid}:acc:{q['id']}")])
+    lines.append(LINE)
+    lines.append("با «شکار» روی مأموریت فعالت هیولا بزن؛ حداکثر ۳ مأموریت فعال داری.")
+    rows.append([Btn("🗡 شکار", f"ga:{uid}:hunt:0"), Btn("🪪 کارت من", f"ga:{uid}:card:0")])
+    return "\n".join(lines), Markup(rows)
+
+
+def ga_accept(uid, qid):
+    if not guild_of(uid):
+        return False, "برای برداشتن مأموریت باید عضو یک گیلد باشی."
+    with tx():
+        q = db.execute("SELECT * FROM ga_quests WHERE id=? AND user_id=?", (qid, uid)).fetchone()
+        if not q or q["state"] != "offer" or q["day"] != tehran_day():
+            return False, "این مأموریت دیگه موجود نیست."
+        if db.execute("SELECT COUNT(*) FROM ga_quests WHERE user_id=? AND state='active'", (uid,)).fetchone()[0] >= GA_MAX_ACTIVE:
+            return False, f"حداکثر {GA_MAX_ACTIVE} مأموریت فعال می‌تونی داشته باشی."
+        if q["rnk"] > ga_rank_of(uid)[0] + 1:
+            return False, "رتبه‌ات برای این مأموریت کمه."
+        db.execute("UPDATE ga_quests SET state='active' WHERE id=?", (qid,))
+    return True, "📜 مأموریت قبول شد! «شکار» بزن."
+
+
+# ---------------------------------------------------------------- شکار هیولا
+def _ga_win_chance(power, mon_power):
+    return max(0.15, min(0.95, 0.5 + (power - mon_power) / (2.0 * max(1, mon_power))))
+
+
+def ga_hunt(uid):
+    with tx():
+        u = user_by_id(uid)
+        lvl = level_of(u["xp"])
+        if lvl < GA_HUNT_MIN_LEVEL:
+            return f"شکار از لول {GA_HUNT_MIN_LEVEL} باز می‌شه."
+        row = ga_row(uid)
+        left = row["last_hunt"] + GA_HUNT_COOLDOWN - time.time()
+        if left > 0:
+            return f"⏳ {fmt_time(left)} دیگه می‌تونی شکار کنی."
+        quests = db.execute("SELECT * FROM ga_quests WHERE user_id=? AND state='active' ORDER BY id", (uid,)).fetchall()
+        if quests:
+            mon = MONSTERS[quests[0]["monster"]]
+        else:
+            pool = [m for m in MONSTERS.values() if abs(m["level"] - lvl) <= 2]
+            mon = random.choice(pool or list(MONSTERS.values()))
+        power = total_power(uid)
+        chance = _ga_win_chance(power, mon["power"])
+        db.execute("UPDATE ga_rank SET last_hunt=? WHERE user_id=?", (time.time(), uid))
+        head = f"{mon['emoji']} <b>{html.escape(mon['name'])}</b> (لول {mon['level']}) — 🎲 شانس پیروزی: {int(chance * 100)}٪\n"
+        if random.random() >= chance:
+            lost = min(u["coins"], 10 + 3 * lvl)
+            add_coins(uid, -lost)
+            return head + f"💥 شکست خوردی و عقب‌نشینی کردی. (−{lost:,} سکه)"
+        add_coins(uid, mon["coins"])
+        xp, note = grant_xp(uid, mon["xp"])
+        db.execute("UPDATE ga_rank SET kills=kills+1 WHERE user_id=?", (uid,))
+        lines = [head + f"⚔️ پیروز شدی! 💰 +{mon['coins']:,} • ✨ +{xp} XP" + note]
+        for key in roll_drops(mon["drops"]):
+            txt, _tier = grant_loot_item(uid, key)
+            lines.append(f"🎁 دراپ: {txt}")
+        done_msgs = []
+        for q in quests:
+            if q["monster"] != mon["key"]:
+                continue
+            got = q["got"] + 1
+            if got < q["need"]:
+                db.execute("UPDATE ga_quests SET got=? WHERE id=?", (got, q["id"]))
+                lines.append(f"📋 مأموریت: {got}/{q['need']}")
+            else:
+                db.execute("UPDATE ga_quests SET got=?, state='done' WHERE id=?", (got, q["id"]))
+                day = tehran_day()
+                done_today = row["day_done"] if row["day"] == day else 0
+                if done_today >= GA_DAILY_DONE_CAP:
+                    lines.append("📋 مأموریت تموم شد، ولی امروز به سقف مأموریت‌های انجام‌شده رسیدی (جایزه نداره).")
+                    continue
+                add_coins(uid, q["coins"])
+                grant_xp_raw(uid, q["xp"])
+                prev_idx = ga_rank_index(ga_row(uid)["gp"])
+                db.execute("UPDATE ga_rank SET gp=gp+?, quests_done=quests_done+1, day=?, day_done=? WHERE user_id=?",
+                           (q["gp"], day, done_today + 1, uid))
+                row = ga_row(uid)
+                done_msgs.append(f"🏆 مأموریت کامل شد! 💰 +{q['coins']:,} • ✨ +{q['gp']} GP")
+                if ga_rank_index(row["gp"]) > prev_idx:
+                    done_msgs.append(f"🎉 ارتقا به رتبه‌ی {GA_RANKS[ga_rank_index(row['gp'])][2]} {GA_RANKS[ga_rank_index(row['gp'])][0]}!")
+        return "\n".join(lines + done_msgs)
+
+
+# ---------------------------------------------------------------- ریدِ باس گیلد
+def _ga_drop_summary(name, n=4):
+    t = drops_for_boss(name)
+    return "\n".join(f"   • {ITEMS[k][0]} — {r}٪" for k, r in t[:n])
+
+
+def ga_raid_status(uid):
+    g = guild_of(uid)
+    if not g:
+        return "عضو هیچ گیلدی نیستی.", None
+    raid = db.execute("SELECT * FROM ga_raid WHERE guild_id=?", (g["id"],)).fetchone()
+    if not raid or raid["done"] or raid["expires"] < time.time():
+        return ("🐉 الان باس فعالی نداری.\nرهبر یا معاون با «باس گیلد احضار» باس رو صدا می‌زنه (روزی یک بار).",
+                Markup([[Btn("🐉 احضار", f"ga:{uid}:summon:0")]]) if g["role"] in ("owner", "deputy") else None)
+    d = BOSS_DATA.get(raid["boss"])
+    hits = db.execute("SELECT user_id,dmg,hits FROM ga_raid_hits WHERE guild_id=? AND day=? ORDER BY dmg DESC LIMIT 5", (g["id"], raid["day"])).fetchall()
+    lines = ["🐉 <b>ریدِ باس گیلد</b>", f"{(d['emoji'] if d else '👹')} <b>{html.escape(raid['boss'])}</b>" + (f" (لول {d['level']})" if d else ""),
+             f"❤️ {bar(raid['hp'], raid['max_hp'])} {max(0, raid['hp']):,}/{raid['max_hp']:,}",
+             f"⏳ {fmt_time(raid['expires'] - time.time())} باقی‌مونده", LINE]
+    if hits:
+        lines.append("🌟 بیشترین آسیب:")
+        for h in hits:
+            lines.append(f"• {html.escape(uname(h['user_id']))}: {h['dmg']:,} ({h['hits']} ضربه)")
+        lines.append(LINE)
+    lines += ["🎁 دراپ‌های باس (شانس برای هر مشارکت‌کننده):", _ga_drop_summary(raid["boss"])]
+    return "\n".join(lines), Markup([[Btn("⚔️ حمله", f"ga:{uid}:atk:0")]])
+
+
+def ga_raid_summon(uid):
+    g = guild_of(uid)
+    if not g:
+        return False, "عضو هیچ گیلدی نیستی."
+    if g["role"] not in ("owner", "deputy"):
+        return False, "فقط رهبر یا معاون می‌تونه باس رو احضار کنه."
+    day = tehran_day()
+    with tx():
+        raid = db.execute("SELECT * FROM ga_raid WHERE guild_id=?", (g["id"],)).fetchone()
+        if raid and raid["day"] == day:
+            return False, "امروز یک بار باس احضار شده؛ فردا دوباره."
+        members = _ga_members(g["id"])
+        lv = [level_of(user_by_id(m)["xp"]) for m in members if user_by_id(m)]
+        avg = max(1, sum(lv) // max(1, len(lv)))
+        cands = [d for d in BOSS_DATA.values() if abs(d["level"] - avg) <= 3] or list(BOSS_DATA.values())
+        d = random.choice(cands)
+        hp = int(max(2, len(members)) * (600 + 110 * avg) * d["mult"])
+        db.execute("INSERT INTO ga_raid(guild_id,boss,hp,max_hp,started,expires,day,done) VALUES(?,?,?,?,?,?,?,0) "
+                   "ON CONFLICT(guild_id) DO UPDATE SET boss=excluded.boss,hp=excluded.hp,max_hp=excluded.max_hp,"
+                   "started=excluded.started,expires=excluded.expires,day=excluded.day,done=0",
+                   (g["id"], d["name"], hp, hp, time.time(), time.time() + GA_RAID_TTL, day))
+        for m in members:
+            notify(m, f"🐉 رهبر گیلد «{g['name']}» باس {d['emoji']} {d['name']} رو احضار کرد! «باس گیلد» بزن و حمله کن (۲۴ ساعت وقت داری).")
+    return True, f"🐉 {d['emoji']} {d['name']} احضار شد! (❤️ {hp:,})"
+
+
+def ga_raid_attack(uid):
+    g = guild_of(uid)
+    if not g:
+        return "عضو هیچ گیلدی نیستی."
+    with tx():
+        raid = db.execute("SELECT * FROM ga_raid WHERE guild_id=?", (g["id"],)).fetchone()
+        if not raid or raid["done"] or raid["expires"] < time.time():
+            return "الان باس فعالی نیست؛ رهبر باید احضارش کنه."
+        h = db.execute("SELECT * FROM ga_raid_hits WHERE guild_id=? AND day=? AND user_id=?", (g["id"], raid["day"], uid)).fetchone()
+        last = h["last"] if h else 0
+        if time.time() - last < GA_RAID_COOLDOWN:
+            return f"⏳ {fmt_time(GA_RAID_COOLDOWN - (time.time() - last))} دیگه می‌تونی حمله کنی."
+        dmg = max(15, int(total_power(uid) * random.uniform(2.2, 3.4)))
+        dmg = min(dmg, raid["hp"])
+        db.execute("INSERT INTO ga_raid_hits(guild_id,day,user_id,dmg,hits,last) VALUES(?,?,?,?,1,?) "
+                   "ON CONFLICT(guild_id,day,user_id) DO UPDATE SET dmg=dmg+excluded.dmg, hits=hits+1, last=excluded.last",
+                   (g["id"], raid["day"], uid, dmg, time.time()))
+        hp = raid["hp"] - dmg
+        db.execute("UPDATE ga_raid SET hp=? WHERE guild_id=?", (hp, g["id"]))
+        out = f"⚔️ {dmg:,} آسیب زدی! ❤️ باقی‌مونده: {max(0, hp):,}/{raid['max_hp']:,}"
+        if hp <= 0:
+            out += "\n" + ga_raid_settle(g, raid)
+        return out
+
+
+def ga_raid_settle(g, raid):
+    db.execute("UPDATE ga_raid SET done=1 WHERE guild_id=?", (g["id"],))
+    hits = db.execute("SELECT * FROM ga_raid_hits WHERE guild_id=? AND day=? ORDER BY dmg DESC", (g["id"], raid["day"])).fetchall()
+    table = drops_for_boss(raid["boss"])
+    summary = ["🏆 باس شکست خورد! جایزه‌ی مشارکت‌کننده‌ها:"]
+    for i, h in enumerate(hits):
+        u = user_by_id(h["user_id"])
+        if not u:
+            continue
+        lvl = level_of(u["xp"])
+        coins = 1500 + 90 * lvl
+        add_coins(h["user_id"], coins)
+        grant_xp_raw(h["user_id"], 60)
+        gp = 50 + (25 if i < 3 else 0)
+        ga_add_gp(h["user_id"], gp)
+        db.execute("UPDATE ga_rank SET boss_kills=boss_kills+1 WHERE user_id=?", (h["user_id"],))
+        got = []
+        for key in roll_drops(table, 1.5 if i < 3 else 1.0):
+            txt, _t = grant_loot_item(h["user_id"], key)
+            got.append(txt)
+        msg = f"🏆 باس گیلد «{g['name']}» شکست خورد! 💰 +{coins:,} • ✨ +{gp} GP" + (("\n🎁 " + " • ".join(got)) if got else "")
+        notify(h["user_id"], msg)
+        if i < 3:
+            summary.append(f"{['🥇', '🥈', '🥉'][i]} {u['name']}: {h['dmg']:,} آسیب" + (f" • 🎁 {len(got)} دراپ" if got else ""))
+    return "\n".join(summary)
+
+
+# ---------------------------------------------------------------- دراپ باس گروه
+def group_boss_drops_text(chat_id):
+    b = db.execute("SELECT * FROM bosses WHERE chat_id=?", (chat_id,)).fetchone()
+    if not b:
+        return "الان باس فعالی توی این گروه نیست."
+    name = b["name"]
+    d = BOSS_DATA.get(name)
+    t = drops_for_boss(name)
+    lines = [f"🐉 <b>{html.escape(name)}</b>" + (f" • لول {d['level']}" if d else ""), "🎁 جدول دراپ (شانس هر مشارکت‌کننده):", LINE]
+    for k, r in t[:8]:
+        lines.append(f"{rarity_label(k)} {html.escape(ITEMS[k][0])} — <b>{r}٪</b>")
+    lines.append(LINE)
+    lines.append("آسیب بیشتر = شانس بیشتر؛ ۳ نفر اول ۱.۵ برابر شانس دارن.")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- دستورها
+@command("کارت گیلد", "کارت ماجراجو", "guildcard", level=3)
+async def cmd_guild_card(update, ctx, args):
+    u = get_user(update.effective_user)
+    await update.message.reply_text(ga_card_text(u["id"]), parse_mode="HTML")
+
+
+@command("تابلو", "تابلوی مأموریت", "تابلوی ماموریت", "questboard", level=3)
+async def cmd_quest_board(update, ctx, args):
+    u = get_user(update.effective_user)
+    text, kb = ga_board_view(u["id"])
+    await update.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
+
+
+@command("شکار", "hunt", level=GA_HUNT_MIN_LEVEL)
+async def cmd_hunt(update, ctx, args):
+    u = get_user(update.effective_user)
+    await update.message.reply_text(ga_hunt(u["id"]), parse_mode="HTML")
+
+
+@command("باس گیلد", "guildboss", "ریدگیلد", args=True, level=3)
+async def cmd_guild_boss(update, ctx, args):
+    u = get_user(update.effective_user)
+    if args and args[0] in ("احضار", "summon"):
+        ok, msg = ga_raid_summon(u["id"])
+        return await update.message.reply_text(msg)
+    if args and args[0] in ("حمله", "attack"):
+        return await update.message.reply_text(ga_raid_attack(u["id"]), parse_mode="HTML")
+    text, kb = ga_raid_status(u["id"])
+    await update.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
+
+
+@command("دراپ", "drops", "drop")
+async def cmd_boss_drops(update, ctx, args):
+    chat = update.effective_chat
+    if chat.type not in ("group", "supergroup"):
+        return await update.message.reply_text("«دراپ» توی گروه جدول دراپ باس فعال رو نشون می‌ده.")
+    await update.message.reply_text(group_boss_drops_text(chat.id), parse_mode="HTML")
+
+
+@command("نشان گیلد", "نشان‌گیلد", "emblem", args=True)
+async def cmd_guild_emblem(update, ctx, args):
+    u = get_user(update.effective_user)
+    g = guild_of(u["id"])
+    if not g or g["role"] != "owner":
+        return await update.message.reply_text("فقط رهبر گیلد می‌تونه نشان بذاره.")
+    emoji = "".join(args).strip()
+    if not emoji or len(emoji) > 4 or emoji.isascii():
+        return await update.message.reply_text("یک ایموجی بنویس؛ مثال: نشان گیلد 🐉")
+    db.execute("UPDATE guilds SET emblem=? WHERE id=?", (emoji, g["id"]))
+    await update.message.reply_text(f"✅ نشان گیلد «{g['name']}» شد {emoji}")
+
+
+@command("شعار گیلد", "شعار‌گیلد", "motto", args=True)
+async def cmd_guild_motto(update, ctx, args):
+    u = get_user(update.effective_user)
+    g = guild_of(u["id"])
+    if not g or g["role"] != "owner":
+        return await update.message.reply_text("فقط رهبر گیلد می‌تونه شعار بذاره.")
+    text = re.sub(r"\s+", " ", " ".join(args)).strip()
+    if not text or len(text) > 60 or "<" in text or ">" in text:
+        return await update.message.reply_text("شعار باید ۱ تا ۶۰ حرف باشه؛ مثال: شعار گیلد با هم تا آخر")
+    db.execute("UPDATE guilds SET motto=? WHERE id=?", (text, g["id"]))
+    await update.message.reply_text(f"✅ شعار گیلد ثبت شد: «{text}»")
+# ---------------- END v23 guild ----------------
+
+
+# ============================================================================
+# v23: «قمار» (جایگزین شرط و چرخ/گردونه). منصفانه: میانگین بازگشت دقیقاً ۱۰۰٪.
+# گردونه‌ی 🎰 تلگرام ۶۴ حالت داره؛ حالت‌ها بر اساس ارزش شکلک‌ها مرتب و به نتیجه‌ها تقسیم می‌شن.
+# ============================================================================
+GAMBLE_ENTRY = 2500
+GAMBLE_MIN_LEVEL = 12
+GAMBLE_COOLDOWN = 3
+GAMBLE_ITEM_DAILY = 1
+_SYMBOL_VALUE = {3: 4, 0: 3, 1: 2, 2: 1}                   # ۷ > بار > انگور > لیمو
+_GAMBLE_BUCKETS = [("super", 1), ("mythic", 2), ("x6", 2), ("x2", 7), ("x1.5", 10), ("x1.25", 16), ("void", 26)]
+_GAMBLE_MULT = {"x1.25": 1.25, "x1.5": 1.5, "x2": 2.0, "x6": 6.0}
+_GAMBLE_LABEL = {"super": "🌈 سوپر ریر!", "mythic": "🟥 اسطوره‌ای!", "x6": "💎 ×۶", "x2": "🔥 ×۲", "x1.5": "✨ ×۱.۵", "x1.25": "🍀 ×۱.۲۵", "void": "💨 پوچ"}
+
+db.execute("CREATE TABLE IF NOT EXISTS gamble_items(user_id INTEGER NOT NULL, day INTEGER NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))")
+
+
+def _build_dice_map():
+    outs = []
+    for v in range(1, 65):
+        x = v - 1
+        syms = (x % 4, (x // 4) % 4, (x // 16) % 4)
+        total = sum(_SYMBOL_VALUE[s] for s in syms)
+        matches = 3 if len(set(syms)) == 1 else (2 if len(set(syms)) == 2 else 1)
+        outs.append((-total, -matches, v))
+    outs.sort()
+    mapping, i = {}, 0
+    for bucket, n in _GAMBLE_BUCKETS:
+        for _ in range(n):
+            mapping[outs[i][2]] = bucket
+            i += 1
+    return mapping
+
+
+GAMBLE_DICE_MAP = _build_dice_map()
+GAMBLE_EV = sum(_GAMBLE_MULT.get(b, 1.0 if b in ("super", "mythic") else 0.0) * n for b, n in _GAMBLE_BUCKETS) / 64   # = 1.0
+_gamble_last = {}
+
+
+def gamble_item_pool(uid):
+    u = user_by_id(uid)
+    out = []
+    for k, v in ITEMS.items():
+        if v[1] not in ("weapon", "armor", "charm", "tool") or k in HIDDEN_ITEMS or k in ELDORIA_ITEM_LORE:
+            continue
+        if ITEM_RARITY.get(k) not in ("🟥", "🌈"):
+            continue
+        if not item_usable(u, k) or qty(uid, k) > 0:
+            continue
+        out.append(k)
+    return out
+
+
+def gamble_settle(uid, stake, dice_value, entry_mode):
+    """نتیجه رو اعمال می‌کنه. (برچسب, بسته‌ی نتیجه) یا (None, پیام خطا)."""
+    bucket = GAMBLE_DICE_MAP[dice_value]
+    with tx():
+        u = user_by_id(uid)
+        if u["coins"] < stake or stake <= 0:
+            return None, "سکه‌ی کافی نداری."
+        add_coins(uid, -stake)
+        db.execute("UPDATE users SET wheel_spins=wheel_spins+1, last_wheel=? WHERE id=?", (time.time(), uid))   # آموزش/ماموریت‌ها/چک‌لیست روزانه
+        lines, item_txt = [], ""
+        if bucket in ("super", "mythic"):
+            pay = stake
+            day = tehran_day()
+            r = db.execute("SELECT n FROM gamble_items WHERE user_id=? AND day=?", (uid, day)).fetchone()
+            given = r["n"] if r else 0
+            pool = gamble_item_pool(uid) if (stake >= GAMBLE_ENTRY and given < GAMBLE_ITEM_DAILY) else []
+            tier = "🌈" if bucket == "super" else "🟥"
+            cands = [k for k in pool if ITEM_RARITY[k] == tier]
+            if cands:
+                key = random.choice(cands)
+                item_txt, _t = grant_loot_item(uid, key)
+                db.execute("INSERT INTO gamble_items(user_id,day,n) VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET n=n+1", (uid, day))
+            else:
+                reason = "ورودی کمتر از حداقل آیتم" if stake < GAMBLE_ENTRY else ("سقف آیتم روزانه" if given >= GAMBLE_ITEM_DAILY else "آیتم مناسبی نمونده")
+                lines.append(f"(آیتم نیومد: {reason}؛ ورودی پس داده شد)")
+        elif bucket == "void":
+            pay = 0
+        else:
+            pay = int(stake * _GAMBLE_MULT[bucket] + random.random())     # گرد کردن تصادفیِ بدون سوگیری
+        if pay:
+            add_coins(uid, pay)
+        net = pay - stake
+        return f"{_GAMBLE_LABEL[bucket]}", {"bucket": bucket, "pay": pay, "net": net, "item": item_txt, "notes": lines}
+
+
+def gamble_menu():
+    return ("🎰 <b>قمار الدوریا — کاملاً منصفانه</b>\n" + LINE + "\n"
+            "میانگین بازگشت <b>۱۰۰٪</b> است: نه ربات می‌بره، نه بازیکن.\n\n"
+            "🎰 <b>قمار پوینت</b> — هر مقدار (بدون سقف):\n   «قمار 5000» یا «قمار همه»\n"
+            f"🎟 <b>ورودی {GAMBLE_ENTRY:,}</b> — ورودی ثابت، یک ضربه\n\n"
+            "نتیجه‌ها: ×۱.۲۵ • ×۱.۵ • ×۲ • ×۶ • 🟥 آیتم اسطوره‌ای • 🌈 آیتم سوپر ریر • 💨 پوچ\n"
+            f"🎁 آیتم فقط با ورودی ≥ {GAMBLE_ENTRY:,} و حداکثر {GAMBLE_ITEM_DAILY} بار در روز.\n"
+            "هر شکلک ارزش داره: ۷ بالاترین، بعد بار، انگور و لیمو.")
+
+
+def gamble_markup(uid):
+    return Markup([[Btn(f"🎟 ورودی {GAMBLE_ENTRY:,}", f"gb:{uid}:e:0")],
+                   [Btn("🎰 ۵۰۰", f"gb:{uid}:a:500"), Btn("🎰 ۲,۰۰۰", f"gb:{uid}:a:2000"), Btn("🎰 ۱۰,۰۰۰", f"gb:{uid}:a:10000")],
+                   [Btn("🎰 همه‌ی سکه‌ها (All-in)", f"gb:{uid}:a:all")]])
+
+
+async def gamble_play(ctx, chat_id, reply_to_msg, uid, stake):
+    """گردونه رو می‌فرسته و بعد از انیمیشن نتیجه رو اعلام می‌کنه."""
+    now = time.time()
+    if now - _gamble_last.get(uid, 0) < GAMBLE_COOLDOWN:
+        return await ctx.bot.send_message(chat_id, "⏳ چند ثانیه صبر کن.")
+    u = user_by_id(uid)
+    if not has_char(u):
+        return await ctx.bot.send_message(chat_id, "اول شخصیت بساز.")
+    if level_of(u["xp"]) < GAMBLE_MIN_LEVEL and not is_admin(uid):
+        return await ctx.bot.send_message(chat_id, f"قمار از لول {GAMBLE_MIN_LEVEL} باز می‌شه.")
+    if stake <= 0 or u["coins"] < stake:
+        return await ctx.bot.send_message(chat_id, "سکه‌ی کافی نداری.")
+    _gamble_last[uid] = now
+    dice = await ctx.bot.send_dice(chat_id, emoji="🎰")
+    value = dice.dice.value
+    label, res = gamble_settle(uid, stake, value, stake == GAMBLE_ENTRY)
+    if label is None:
+        return await ctx.bot.send_message(chat_id, res)
+
+    async def reveal():
+        await asyncio.sleep(WHEEL_REVEAL_DELAY)
+        name = html.escape(u["name"])
+        if res["bucket"] in ("super", "mythic") and res["item"]:
+            body = f"🎁 {res['item']}\n💰 ورودی ({stake:,}) پس داده شد"
+        elif res["bucket"] in ("super", "mythic"):
+            body = f"💰 ورودی ({stake:,}) پس داده شد"
+        elif res["bucket"] == "void":
+            body = f"💸 {stake:,} سکه رفت"
+        else:
+            body = f"💰 +{res['net']:,} سکه (دریافتی {res['pay']:,})"
+        extra = ("\n" + "\n".join(res["notes"])) if res["notes"] else ""
+        coins_now = user_by_id(uid)["coins"]
+        try:
+            await ctx.bot.send_message(chat_id, f"🎰 <b>{name}</b> — {label}\n{body}{extra}\n🪙 موجودی: {coins_now:,}",
+                                       parse_mode="HTML", reply_markup=gamble_markup(uid))
+        except Exception:
+            logging.debug("gamble reveal failed", exc_info=True)
+    asyncio.create_task(reveal())
+
+
+@command("قمار", "gamble", "casino", "گردونه", "چرخ", "شرط", "شرط بندی", "شرط‌بندی", "wheel", "bet", args=True)
+async def cmd_gamble(update, ctx, args):
+    u = get_user(update.effective_user)
+    if not has_char(u):
+        return await update.message.reply_text("اول با /start شخصیتت رو بساز.")
+    if level_of(u["xp"]) < GAMBLE_MIN_LEVEL and not is_admin(u["id"]):
+        return await update.message.reply_text(f"🎰 قمار از لول {GAMBLE_MIN_LEVEL} باز می‌شه.")
+    if not args:
+        return await update.message.reply_text(gamble_menu(), parse_mode="HTML", reply_markup=gamble_markup(u["id"]))
+    if args[0] in ("ورودی", "entry"):
+        return await gamble_play(ctx, update.effective_chat.id, update.message, u["id"], GAMBLE_ENTRY)
+    stake = parse_amount(args[0], u["coins"])
+    if stake is None or stake <= 0:
+        return await update.message.reply_text("مبلغ نامعتبره. مثال: «قمار 5000» یا «قمار همه»")
+    await gamble_play(ctx, update.effective_chat.id, update.message, u["id"], stake)
+# ---------------- END v23 gamble ----------------
+
+
+# ============================================================================
+# v23: دستور ادمین «ریست حساب» — بازیکن از لول ۱ و بدون هیچ چیزی دوباره شروع می‌کنه.
+# غیرقابل برگشته؛ پس: تأیید با دکمه + لاگ + نسخه‌ی پشتیبان از ردیف‌های بازیکن (جدول reset_backups).
+# ============================================================================
+db.execute("CREATE TABLE IF NOT EXISTS reset_backups(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, admin_id INTEGER NOT NULL, "
+           "target_id INTEGER NOT NULL, data TEXT NOT NULL)")
+# جدول‌هایی که دست نمی‌خورن (سابقه‌ی پرداخت، ممنوعیت، آمار، لاگ‌ها)
+_RESET_KEEP = {"banned", "metrics_active", "metrics_cmd", "stars_payments", "manual_relic_orders", "product_orders", "product_star_payments",
+               "artifact_history", "reset_backups", "v14_ultra_log", "v14_reward_log", "meta", "v14_meta", "event_stickers", "chat_players",
+               "sqlite_sequence", "lb_snap", "lb_champions", "users"}
+# ستون‌های دوطرفه (دو بازیکن): ردیف‌های مربوط به بازیکن پاک می‌شن
+_RESET_PAIR_COLS = {"friends": ("a", "b"), "marriages": ("a", "b"), "friend_requests": ("from_id", "to_id"),
+                    "marriage_requests": ("from_id", "to_id"), "duel_requests": ("challenger", "target"),
+                    "guild_invites": ("inviter_id", "invitee_id")}
+_RESET_SINGLE_COLS = {"market": "seller"}
+
+
+def _reset_collect(uid):
+    """همه‌ی ردیف‌های مربوط به بازیکن (برای نسخه‌ی پشتیبان و حذف)."""
+    plan, data = [], {}
+    tabs = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+    for t in tabs:
+        if t in _RESET_KEEP:
+            continue
+        cols = [r[1] for r in db.execute(f"PRAGMA table_info({t})").fetchall()]
+        conds = []
+        if t in _RESET_PAIR_COLS:
+            conds = [f"{c}=?" for c in _RESET_PAIR_COLS[t]]
+        elif t in _RESET_SINGLE_COLS:
+            conds = [f"{_RESET_SINGLE_COLS[t]}=?"]
+        elif "user_id" in cols:
+            conds = ["user_id=?"]
+        if not conds:
+            continue
+        where = " OR ".join(conds)
+        rows = db.execute(f"SELECT * FROM {t} WHERE {where}", (uid,) * len(conds)).fetchall()
+        if rows:
+            data[t] = [dict(r) for r in rows]
+        plan.append((t, where, len(conds)))
+    data["users"] = [dict(r) for r in db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchall()]
+    return plan, data
+
+
+def reset_account(admin_id, uid):
+    """بازیکن رو کامل پاک می‌کنه. (ok, پیام)"""
+    if not user_by_id(uid):
+        return False, "این بازیکن توی ربات نیست."
+    with tx():
+        plan, data = _reset_collect(uid)
+        db.execute("INSERT INTO reset_backups(ts, admin_id, target_id, data) VALUES(?,?,?,?)",
+                   (time.time(), admin_id, uid, json.dumps(data, ensure_ascii=False, default=str)))
+        # اگه رهبر گیلد بود: مالکیت به معاون/قدیمی‌ترین عضو، وگرنه گیلد حل می‌شه
+        for g in db.execute("SELECT id FROM guilds WHERE owner_id=?", (uid,)).fetchall():
+            heir = db.execute("SELECT user_id FROM guild_members WHERE guild_id=? AND user_id<>? "
+                              "ORDER BY (role='deputy') DESC, joined ASC LIMIT 1", (g["id"], uid)).fetchone()
+            if heir:
+                db.execute("UPDATE guilds SET owner_id=? WHERE id=?", (heir["user_id"], g["id"]))
+                db.execute("UPDATE guild_members SET role='owner' WHERE user_id=? AND guild_id=?", (heir["user_id"], g["id"]))
+                notify(heir["user_id"], "👑 رهبر قبلی گیلد حساب رو از دست داد؛ رهبری گیلد به تو رسید.")
+            else:
+                for t in ("guild_members", "guild_requests", "guild_invites", "guild_war", "guild_war_member", "ga_raid", "ga_raid_hits"):
+                    try:
+                        db.execute(f"DELETE FROM {t} WHERE guild_id=?", (g["id"],))
+                    except Exception:
+                        pass
+                db.execute("DELETE FROM guilds WHERE id=?", (g["id"],))
+        for t, where, n in plan:
+            db.execute(f"DELETE FROM {t} WHERE {where}", (uid,) * n)
+        db.execute("DELETE FROM users WHERE id=?", (uid,))
+        notify(uid, "♻️ حساب تو توسط مدیر ریست شد. با /start دوباره شخصیت بساز و از اول شروع کن.")
+    logging.warning("ACCOUNT RESET: admin=%s target=%s rows=%s", admin_id, uid, {t: len(v) for t, v in data.items()})
+    power_cache_reset()
+    return True, "✅ حساب ریست شد."
+
+
+@command("ریست حساب", "resetaccount", "ریست اکانت", admin=True, args=True)
+async def cmd_reset_account(update, ctx, args):
+    msg = update.message
+    target = None
+    if msg.reply_to_message and msg.reply_to_message.from_user:
+        target = msg.reply_to_message.from_user.id
+    elif args and args[0].lstrip("-").isdigit():
+        target = int(args[0])
+    if target is None:
+        return await msg.reply_text("روی پیام بازیکن ریپلای کن و بنویس «ریست حساب» (یا آیدی عددی بده).")
+    u = user_by_id(target)
+    if not u:
+        return await msg.reply_text("این بازیکن توی ربات ثبت نشده.")
+    admin = update.effective_user.id
+    owner_warn = ""
+    if db.execute("SELECT 1 FROM guilds WHERE owner_id=?", (target,)).fetchone():
+        owner_warn = "\n👑 رهبر گیلد هست؛ رهبری به معاون/عضو بعدی منتقل می‌شه."
+    text = (f"⚠️ <b>ریست حساب</b>\nبازیکن: <b>{html.escape(u['name'])}</b> (<code>{target}</code>)\n"
+            f"لول {level_of(u['xp'])} • {u['coins']:,} سکه\n"
+            "همه‌چیز پاک می‌شه و از لول ۱ شروع می‌کنه؛ <b>غیرقابل برگشته</b> (نسخه‌ی پشتیبان ذخیره می‌شه)." + owner_warn)
+    await msg.reply_text(text, parse_mode="HTML", reply_markup=Markup([[
+        Btn("✅ بله، ریست کن", f"rs:{admin}:{target}:y"), Btn("❌ انصراف", f"rs:{admin}:{target}:n")]]))
+# ---------------- END v23 reset ----------------
+
+
+# ============================================================================
+# v23: فروشگاه ویژه (کسب درآمد) — فقط با PAID_FEATURES=1 فعاله.
+# محصول‌ها: ظاهر (لقب/قاب)، بوستر XP/سکه ۲۴ ساعته، بسته‌ی شروع (۷ روز اول). هیچ برتری قدرتی در PvP نمی‌فروشه.
+# پرداخت: کارت‌به‌کارت (با تأیید ادمین) یا Stars تلگرام. قیمت‌ها و محصول‌ها رو از جدول PRODUCTS تنظیم کن.
+# ============================================================================
+PREMIUM_TITLES = {"pt_vip": "👑 فرمانروای الدوریا", "pt_eternal": "🌌 جاودانه‌ی ستارگان", "pt_shadow": "🌑 سایه‌ی شب (ویژه)"}
+PREMIUM_FRAMES = {"pf_phoenix": ("🔥 قاب ققنوس", (255, 140, 40)), "pf_galaxy": ("🌌 قاب کهکشان", (120, 90, 255)),
+                  "pf_rainbow": ("🌈 قاب رنگین‌کمان", (255, 90, 160)), "pf_starter": ("🎁 قاب ویژه‌ی شروع", (90, 220, 190))}
+SPECIAL_TITLES.update(PREMIUM_TITLES)
+PRODUCTS = {   # toman = تومان کارت‌به‌کارت • stars = قیمت Stars
+    "xp24": {"kind": "booster", "title": "⚡ بوستر XP ۲۴ ساعته", "desc": "XP دو برابر برای ۲۴ ساعت", "toman": 40000, "stars": 25, "boost": ("xp", 24)},
+    "coin24": {"kind": "booster", "title": "💰 بوستر سکه ۲۴ ساعته", "desc": "۵۰٪ سکه‌ی بیشتر از کار و غنیمت، ۲۴ ساعت", "toman": 40000, "stars": 25, "boost": ("coin", 24)},
+    "combo24": {"kind": "booster", "title": "🚀 بوستر ترکیبی ۲۴ ساعته", "desc": "XP دو برابر + ۵۰٪ سکه‌ی بیشتر، ۲۴ ساعت", "toman": 65000, "stars": 40, "boost": ("both", 24)},
+    "starter": {"kind": "starter", "title": "🎁 بسته‌ی شروع", "desc": "فقط ۷ روز اول: ۲۵,۰۰۰ سکه + تخم نادر + بوستر XP ۲۴ ساعته + قاب ویژه", "toman": 90000, "stars": 60},
+    "title_vip": {"kind": "title", "key": "pt_vip", "title": "👑 لقب «فرمانروای الدوریا»", "desc": "لقب ویژه‌ی پروفایل", "toman": 120000, "stars": 75},
+    "title_eternal": {"kind": "title", "key": "pt_eternal", "title": "🌌 لقب «جاودانه‌ی ستارگان»", "desc": "لقب ویژه‌ی پروفایل", "toman": 90000, "stars": 55},
+    "title_shadow": {"kind": "title", "key": "pt_shadow", "title": "🌑 لقب «سایه‌ی شب (ویژه)»", "desc": "لقب ویژه‌ی پروفایل", "toman": 60000, "stars": 35},
+    "frame_phoenix": {"kind": "frame", "key": "pf_phoenix", "title": "🔥 قاب ققنوس", "desc": "قاب ویژه‌ی کارت قهرمان", "toman": 80000, "stars": 50},
+    "frame_galaxy": {"kind": "frame", "key": "pf_galaxy", "title": "🌌 قاب کهکشان", "desc": "قاب ویژه‌ی کارت قهرمان", "toman": 80000, "stars": 50},
+    "frame_rainbow": {"kind": "frame", "key": "pf_rainbow", "title": "🌈 قاب رنگین‌کمان", "desc": "قاب ویژه‌ی کارت قهرمان", "toman": 100000, "stars": 65},
+}
+STARTER_WINDOW_DAYS = 7
+BOOST_XP_MULT = 2.0
+BOOST_COIN_BONUS = 0.5
+
+for _ddl in (
+    "CREATE TABLE IF NOT EXISTS boosters(user_id INTEGER NOT NULL, kind TEXT NOT NULL, until REAL NOT NULL, PRIMARY KEY(user_id, kind))",
+    "CREATE TABLE IF NOT EXISTS product_orders(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, product TEXT NOT NULL, "
+    "amount_toman INTEGER NOT NULL, status TEXT NOT NULL, receipt_kind TEXT NOT NULL DEFAULT '', receipt_text TEXT NOT NULL DEFAULT '', "
+    "receipt_file TEXT NOT NULL DEFAULT '', created REAL NOT NULL, decided REAL NOT NULL DEFAULT 0, admin_id INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE IF NOT EXISTS product_star_payments(charge_id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, product TEXT NOT NULL, "
+    "stars INTEGER NOT NULL, ts REAL NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS product_claims(user_id INTEGER NOT NULL, product TEXT NOT NULL, ts REAL NOT NULL, PRIMARY KEY(user_id, product))",
+):
+    db.execute(_ddl)
+
+# ---- ظاهر پولی: قاب‌ها و لقب‌ها به سیستم ویترین وصل می‌شن
+_frame_color_v22 = frame_color
+_cs_items_v22 = cs_items
+_cs_equip_v22 = cs_equip
+
+
+def frame_color(u):
+    key = u["frame_key"]
+    if key in PREMIUM_FRAMES and key in cosmetics_owned(u["id"], "frame"):
+        return PREMIUM_FRAMES[key][1]
+    return _frame_color_v22(u)
+
+
+def cs_items(uid, kind):
+    items = _cs_items_v22(uid, kind)
+    if kind == "frame":
+        owned = cosmetics_owned(uid, "frame")
+        items += [(k, PREMIUM_FRAMES[k][0], None) for k in sorted(owned) if k in PREMIUM_FRAMES]
+    return items
+
+
+def cs_equip(uid, kind, key):
+    if kind == "frame" and key in PREMIUM_FRAMES:
+        if key not in cosmetics_owned(uid, "frame"):
+            return False, "این مورد رو نداری."
+        db.execute("UPDATE users SET frame_key=? WHERE id=?", (key, uid))
+        return True, "فعال شد ✨"
+    return _cs_equip_v22(uid, kind, key)
+
+
+# ---- بوسترها
+_booster_cache = {}
+
+
+def booster_active(uid, kind):
+    now = time.time()
+    hit = _booster_cache.get(uid)
+    if not hit or now - hit[0] > 20:
+        rows = {r["kind"]: r["until"] for r in db.execute("SELECT kind, until FROM boosters WHERE user_id=?", (uid,)).fetchall()}
+        hit = (now, rows)
+        if len(_booster_cache) > 5000:
+            _booster_cache.clear()
+        _booster_cache[uid] = hit
+    return hit[1].get(kind, 0) > now
+
+
+def booster_extend(uid, kind, hours):
+    now = time.time()
+    r = db.execute("SELECT until FROM boosters WHERE user_id=? AND kind=?", (uid, kind)).fetchone()
+    start = max(now, r["until"]) if r else now
+    db.execute("INSERT INTO boosters(user_id,kind,until) VALUES(?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET until=excluded.until",
+               (uid, kind, start + hours * 3600))
+    _booster_cache.pop(uid, None)
+
+
+_grant_xp_v22 = grant_xp
+_reward_mult_v22 = reward_mult
+
+
+def grant_xp(uid, amount):
+    if 0 < amount < XP_LUMP_MAX and booster_active(uid, "xp"):
+        amount = int(round(amount * BOOST_XP_MULT))
+    return _grant_xp_v22(uid, amount)
+
+
+def reward_mult(uid):
+    return _reward_mult_v22(uid) + (BOOST_COIN_BONUS if booster_active(uid, "coin") else 0.0)
+
+
+# ---- تحویل محصول
+def product_owned(uid, pid):
+    p = PRODUCTS[pid]
+    if p["kind"] in ("title", "frame"):
+        return p["key"] in cosmetics_owned(uid, p["kind"])
+    if p["kind"] == "starter":
+        return db.execute("SELECT 1 FROM product_claims WHERE user_id=? AND product=?", (uid, pid)).fetchone() is not None
+    return False
+
+
+def product_can_buy(uid, pid):
+    """(ok, دلیل)"""
+    if pid not in PRODUCTS:
+        return False, "محصول نامعتبره."
+    u = user_by_id(uid)
+    if not has_char(u):
+        return False, "اول شخصیت بساز."
+    if product_owned(uid, pid):
+        return False, "این محصول رو از قبل داری."
+    if PRODUCTS[pid]["kind"] == "starter" and (not u["created"] or time.time() - u["created"] > STARTER_WINDOW_DAYS * 86400):
+        return False, f"بسته‌ی شروع فقط {STARTER_WINDOW_DAYS} روز اول بعد از ساخت شخصیت قابل خریده."
+    return True, ""
+
+
+def deliver_product(uid, pid):
+    p = PRODUCTS[pid]
+    with tx():
+        if p["kind"] == "booster":
+            kind, hrs = p["boost"]
+            for k in (("xp", "coin") if kind == "both" else (kind,)):
+                booster_extend(uid, k, hrs)
+        elif p["kind"] in ("title", "frame"):
+            db.execute("INSERT OR IGNORE INTO cosmetics(user_id,kind,key) VALUES(?,?,?)", (uid, p["kind"], p["key"]))
+        elif p["kind"] == "starter":
+            add_coins(uid, 25_000)
+            db.execute("INSERT INTO items(user_id,item,qty) VALUES(?,?,1) ON CONFLICT(user_id,item) DO UPDATE SET qty=qty+1", (uid, "egg2"))
+            booster_extend(uid, "xp", 24)
+            db.execute("INSERT OR IGNORE INTO cosmetics(user_id,kind,key) VALUES(?,?,?)", (uid, "frame", "pf_starter"))
+            db.execute("INSERT OR IGNORE INTO product_claims(user_id,product,ts) VALUES(?,?,?)", (uid, pid, time.time()))
+    notify(uid, f"✅ خرید «{p['title']}» فعال شد! ممنون که از الدوریا حمایت می‌کنی 💛")
+
+
+# ---- نمایش فروشگاه
+def premium_text(uid):
+    lines = ["💎 <b>فروشگاه ویژه‌ی الدوریا</b>", LINE, "ظاهر خاص، بوستر و بسته‌ی شروع — بدون هیچ برتری قدرتی در PvP.", ""]
+    rows = []
+    for pid, p in PRODUCTS.items():
+        owned = product_owned(uid, pid)
+        ok, _why = product_can_buy(uid, pid)
+        mark = "✅" if owned else ("🛒" if ok else "🔒")
+        lines.append(f"{mark} <b>{html.escape(p['title'])}</b>\n   {html.escape(p['desc'])}\n   💳 {p['toman']:,} تومان • ⭐ {p['stars']} استارز")
+        if ok:
+            rows.append([Btn(f"{p['title']} — خرید", f"pr:{uid}:v:{pid}")])
+    return "\n".join(lines), Markup(rows or [[Btn("✔️", f"pr:{uid}:noop:0")]])
+
+
+def product_view(uid, pid):
+    p = PRODUCTS[pid]
+    text = (f"💎 <b>{html.escape(p['title'])}</b>\n{html.escape(p['desc'])}\n{LINE}\n"
+            f"💳 کارت‌به‌کارت: <b>{p['toman']:,}</b> تومان\n⭐ استارز: <b>{p['stars']}</b>")
+    return text, Markup([[Btn("💳 کارت‌به‌کارت", f"pr:{uid}:card:{pid}"), Btn("⭐ استارز", f"pr:{uid}:star:{pid}")],
+                         [Btn("◀️ بازگشت", f"pr:{uid}:home:0")]])
+
+
+async def product_card_order(ctx, uid, pid):
+    ok, why = product_can_buy(uid, pid)
+    if not ok:
+        return why
+    card = (CARD_NUMBER or "").strip()
+    if len(card) != 16 or not card.isdigit():
+        return "پرداخت کارتی هنوز تنظیم نشده؛ به مدیر خبر بده."
+    p = PRODUCTS[pid]
+    with tx():
+        db.execute("UPDATE product_orders SET status='cancelled' WHERE user_id=? AND status='awaiting_receipt'", (uid,))
+        oid = db.execute("INSERT INTO product_orders(user_id,product,amount_toman,status,created) VALUES(?,?,?,'awaiting_receipt',?)",
+                         (uid, pid, p["toman"], time.time())).lastrowid
+    fmt = " ".join(card[i:i + 4] for i in range(0, 16, 4))
+    return (f"🧾 سفارش #{oid}: {p['title']}\n💳 مبلغ: {p['toman']:,} تومان\n\nشماره کارت:\n{fmt}\nبه نام: {CARD_HOLDER or '—'}\n\n"
+            "بعد از واریز، «عکس رسید» یا «کد پیگیری» رو همین‌جا (چت خصوصی با ربات) بفرست تا مدیر تأیید کنه.")
+
+
+async def product_star_invoice(ctx, uid, pid):
+    ok, why = product_can_buy(uid, pid)
+    if not ok:
+        return why
+    from telegram import LabeledPrice
+    p = PRODUCTS[pid]
+    try:
+        await ctx.bot.send_invoice(chat_id=uid, title=re.sub(r"<[^>]+>", "", p["title"])[:32], description=p["desc"][:255],
+                                   payload=f"eldoria_pr|{uid}|{pid}", provider_token="", currency="XTR",
+                                   prices=[LabeledPrice(p["title"][:32], p["stars"])])
+    except Exception:
+        logging.exception("send_invoice failed")
+        return "نتونستم فاکتور بفرستم؛ اول توی چت خصوصی ربات /start بزن و دوباره امتحان کن."
+    return "⭐ فاکتور پرداخت توی چت خصوصی ربات فرستاده شد."
+
+
+@command("فروشگاه ویژه", "premium", "vip", "پرمیوم")
+async def cmd_premium(update, ctx, args):
+    u = get_user(update.effective_user)
+    text, kb = premium_text(u["id"])
+    await update.message.reply_text(text, parse_mode="HTML", reply_markup=kb)
+
+
+# ---- رسید کارتی محصول‌ها (پیش از رسیدگی یادگارها)
+_handle_manual_receipt_v22 = handle_manual_receipt
+
+
+async def handle_manual_receipt(update, ctx):
+    if not PAID_FEATURES:
+        return False
+    msg, user = update.effective_message, update.effective_user
+    if msg and user and msg.chat.type == "private" and not is_admin(user.id):
+        row = db.execute("SELECT * FROM product_orders WHERE user_id=? AND status='awaiting_receipt' ORDER BY id DESC LIMIT 1", (user.id,)).fetchone()
+        if row:
+            kind, fid, txt = "", "", ""
+            if msg.photo:
+                kind, fid, txt = "photo", msg.photo[-1].file_id, msg.caption or ""
+            elif msg.document:
+                kind, fid, txt = "document", msg.document.file_id, msg.caption or ""
+            elif msg.text and not msg.text.startswith("/") and len(msg.text.strip()) >= 4:
+                kind, txt = "text", msg.text.strip()[:500]
+            if kind:
+                db.execute("UPDATE product_orders SET status='review', receipt_kind=?, receipt_text=?, receipt_file=? WHERE id=?", (kind, txt, fid, row["id"]))
+                p = PRODUCTS[row["product"]]
+                cap = f"🧾 سفارش #{row['id']} — {p['title']}\n👤 {user.full_name} ({user.id})\n💳 {row['amount_toman']:,} تومان\n{txt}"
+                kb = Markup([[Btn("✅ تأیید", f"ppayok:{row['id']}"), Btn("❌ رد", f"ppayno:{row['id']}")]])
+                for admin_id in ADMIN_IDS:
+                    try:
+                        if kind == "photo":
+                            await ctx.bot.send_photo(admin_id, fid, caption=cap, reply_markup=kb)
+                        elif kind == "document":
+                            await ctx.bot.send_document(admin_id, fid, caption=cap, reply_markup=kb)
+                        else:
+                            await ctx.bot.send_message(admin_id, cap, reply_markup=kb)
+                    except Exception:
+                        logging.exception("notify admin failed")
+                await msg.reply_text("✅ رسید دریافت شد؛ بعد از تأیید مدیر، محصول فعال می‌شه.")
+                return True
+    return await _handle_manual_receipt_v22(update, ctx)
+
+
+async def product_admin_callback(update, ctx):
+    q = update.callback_query
+    if not PAID_FEATURES:
+        return await q.answer("این بخش فعلاً غیرفعاله.", show_alert=True)
+    if not is_admin(q.from_user.id):
+        return await q.answer("فقط مدیر مجاز است.", show_alert=True)
+    action, raw = q.data.split(":", 1)
+    oid = int(raw)
+    approve = action == "ppayok"
+    already = False
+    with tx():
+        row = db.execute("SELECT * FROM product_orders WHERE id=?", (oid,)).fetchone()
+        if not row or row["status"] != "review":
+            already = True
+        else:
+            db.execute("UPDATE product_orders SET status=?, decided=?, admin_id=? WHERE id=?",
+                       ("approved" if approve else "rejected", time.time(), q.from_user.id, oid))
+    if already:
+        return await q.answer("این سفارش در انتظار بررسی نیست.", show_alert=True)
+    if approve:
+        try:
+            deliver_product(row["user_id"], row["product"])
+        except Exception:
+            logging.exception("deliver_product failed")
+            return await q.answer("تحویل با خطا مواجه شد؛ لاگ رو ببین.", show_alert=True)
+    else:
+        notify(row["user_id"], f"❌ رسید سفارش #{oid} تأیید نشد. اگه اشتباهی شده با مدیر صحبت کن.")
+    await q.answer("انجام شد.")
+    try:
+        await q.edit_message_reply_markup(reply_markup=None)
+    except Exception:
+        pass
+
+
+# ---- Stars (قبل از رسیدگی یادگارها)
+_stars_precheckout_v22 = stars_precheckout
+_stars_successful_payment_v22 = stars_successful_payment
+
+
+async def stars_precheckout(update, ctx):
+    q = update.pre_checkout_query
+    if q.invoice_payload.startswith("eldoria_pr|"):
+        ok, why, uid, pid = False, "پرداخت نامعتبر.", 0, ""
+        try:
+            _, uid_s, pid = q.invoice_payload.split("|")
+            uid = int(uid_s)
+            p = PRODUCTS.get(pid)
+            good, why = product_can_buy(uid, pid)
+            ok = bool(PAID_FEATURES and p and good and uid == q.from_user.id and q.currency == "XTR" and q.total_amount == p["stars"])
+        except Exception:
+            logging.exception("product precheckout failed")
+        return await q.answer(ok=ok, error_message=None if ok else (why or "پرداخت نامعتبر."))
+    return await _stars_precheckout_v22(update, ctx)
+
+
+async def stars_successful_payment(update, ctx):
+    pay = update.effective_message.successful_payment
+    if pay.invoice_payload.startswith("eldoria_pr|"):
+        _, uid_s, pid = pay.invoice_payload.split("|")
+        uid = int(uid_s)
+        with tx():
+            if db.execute("SELECT 1 FROM product_star_payments WHERE charge_id=?", (pay.telegram_payment_charge_id,)).fetchone():
+                return
+            db.execute("INSERT INTO product_star_payments(charge_id,user_id,product,stars,ts) VALUES(?,?,?,?,?)",
+                       (pay.telegram_payment_charge_id, uid, pid, pay.total_amount, time.time()))
+        try:
+            deliver_product(uid, pid)
+            await update.effective_message.reply_text("✅ پرداخت موفق بود و محصول فعال شد. ممنون! 💛")
+        except Exception:
+            logging.exception("star deliver failed")
+        return
+    return await _stars_successful_payment_v22(update, ctx)
+# ---------------- END v23 money ----------------
+
+
+# ============================================================================
+# v23: هوک‌ها — دکمه‌های لیدربورد/قمار/گیلد/ریست/فروشگاه ویژه + دراپ باس‌ها (گروهی و جهانی)
+# ============================================================================
+_settle_boss_v22 = settle_boss
+_settle_world_v22 = settle_world
+
+
+def _drop_notice(uid, boss_name, got):
+    if got:
+        notify(uid, f"🎁 دراپ از «{boss_name}»: " + " • ".join(got))
+
+
+def settle_boss(chat_id, killed, killer_id=None):
+    name, rows = None, []
+    if killed:
+        b = db.execute("SELECT name FROM bosses WHERE chat_id=?", (chat_id,)).fetchone()
+        name = b["name"] if b else None
+        rows = db.execute("SELECT user_id, dmg FROM boss_damage WHERE chat_id=? AND dmg>0 ORDER BY dmg DESC", (chat_id,)).fetchall()
+    text = _settle_boss_v22(chat_id, killed, killer_id)
+    try:
+        if killed and name and rows:
+            table, total = drops_for_boss(name), sum(r["dmg"] for r in rows) or 1
+            for i, r in enumerate(rows):
+                mult = 1.5 if i < 3 else (1.0 if r["dmg"] / total >= 0.03 else 0.5)
+                got = [grant_loot_item(r["user_id"], k)[0] for k in roll_drops(table, mult)]
+                _drop_notice(r["user_id"], name, got)
+    except Exception:
+        logging.exception("boss drops failed")
+    return text
+
+
+def settle_world(bid, killed):
+    name, rows = None, []
+    if killed:
+        b = db.execute("SELECT name FROM world_boss WHERE id=?", (bid,)).fetchone()
+        name = b["name"] if b else None
+        rows = db.execute("SELECT user_id, hits FROM world_damage WHERE boss_id=? AND dmg>0 ORDER BY dmg DESC", (bid,)).fetchall()
+    ok = _settle_world_v22(bid, killed)
+    try:
+        if killed and name:
+            table = drops_for_boss(name)
+            for i, r in enumerate(rows):
+                if r["hits"] >= 3:
+                    got = [grant_loot_item(r["user_id"], k)[0] for k in roll_drops(table, 1.5 if i < 3 else 1.0)]
+                    _drop_notice(r["user_id"], name, got)
+    except Exception:
+        logging.exception("world boss drops failed")
+    return ok
+
+
+# ---------------------------------------------------------------- دکمه‌ها
+async def _safe_edit(q, text, kb=None):
+    try:
+        await q.edit_message_text(text, parse_mode="HTML", reply_markup=kb)
+    except Exception as e:
+        if "not modified" not in str(e).lower():
+            logging.debug("edit failed", exc_info=True)
+
+
+async def _cb_owner_check(q, owner):
+    if q.from_user.id != owner:
+        await q.answer("این پنل مال کس دیگه‌ایه؛ برای خودت دستورش رو بزن.", show_alert=True)
+        return False
+    if is_banned(q.from_user.id) and not is_admin(q.from_user.id):
+        await q.answer("دسترسی نداری.", show_alert=True)
+        return False
+    return True
+
+
+async def _cb_lb(update, ctx):
+    q = update.callback_query
+    _, owner, board, scope_c, period_c, page = q.data.split(":")
+    if not await _cb_owner_check(q, int(owner)):
+        return
+    text, kb = lb_view(int(owner), board, scope_c, period_c, int(page), q.message.chat.id)
+    await _safe_edit(q, text, kb)
+    await q.answer()
+
+
+async def _cb_gamble(update, ctx):
+    q = update.callback_query
+    _, owner, mode, arg = q.data.split(":")
+    uid = int(owner)
+    if not await _cb_owner_check(q, uid):
+        return
+    u = user_by_id(uid)
+    stake = GAMBLE_ENTRY if mode == "e" else (u["coins"] if arg == "all" else int(arg))
+    await q.answer()
+    await gamble_play(ctx, q.message.chat.id, q.message, uid, stake)
+
+
+async def _cb_ga(update, ctx):
+    q = update.callback_query
+    _, owner, action, arg = q.data.split(":")
+    uid = int(owner)
+    if not await _cb_owner_check(q, uid):
+        return
+    chat = q.message
+    if action == "acc":
+        ok, msg = ga_accept(uid, int(arg))
+        await q.answer(msg, show_alert=not ok)
+        text, kb = ga_board_view(uid)
+        return await _safe_edit(q, text, kb)
+    if action == "hunt":
+        await q.answer()
+        return await chat.reply_text(ga_hunt(uid), parse_mode="HTML")
+    if action == "card":
+        await q.answer()
+        return await chat.reply_text(ga_card_text(uid), parse_mode="HTML")
+    if action == "atk":
+        await q.answer()
+        await chat.reply_text(ga_raid_attack(uid), parse_mode="HTML")
+        text, kb = ga_raid_status(uid)
+        return await _safe_edit(q, text, kb)
+    if action == "summon":
+        ok, msg = ga_raid_summon(uid)
+        await q.answer(msg, show_alert=not ok)
+        text, kb = ga_raid_status(uid)
+        return await _safe_edit(q, text, kb)
+    await q.answer()
+
+
+async def _cb_reset(update, ctx):
+    q = update.callback_query
+    _, admin, target, ans = q.data.split(":")
+    if q.from_user.id != int(admin) or not is_admin(q.from_user.id):
+        return await q.answer("فقط همان ادمینی که دستور رو زد می‌تونه تأیید کنه.", show_alert=True)
+    if ans == "n":
+        await q.answer("لغو شد.")
+        return await _safe_edit(q, "❎ ریست حساب لغو شد.")
+    ok, msg = reset_account(int(admin), int(target))
+    await q.answer(msg, show_alert=not ok)
+    await _safe_edit(q, f"{msg}\nبازیکن <code>{target}</code> از لول ۱ و بدون هیچ چیزی شروع می‌کنه.")
+
+
+async def _cb_premium(update, ctx):
+    q = update.callback_query
+    if not PAID_FEATURES:
+        return await q.answer("این بخش فعلاً غیرفعاله.", show_alert=True)
+    _, owner, action, pid = q.data.split(":")
+    uid = int(owner)
+    if not await _cb_owner_check(q, uid):
+        return
+    if action == "home":
+        text, kb = premium_text(uid)
+        await q.answer()
+        return await _safe_edit(q, text, kb)
+    if action == "v" and pid in PRODUCTS:
+        text, kb = product_view(uid, pid)
+        await q.answer()
+        return await _safe_edit(q, text, kb)
+    if action == "card" and pid in PRODUCTS:
+        await q.answer()
+        return await q.message.reply_text(await product_card_order(ctx, uid, pid))
+    if action == "star" and pid in PRODUCTS:
+        msg = await product_star_invoice(ctx, uid, pid)
+        return await q.answer(msg, show_alert=True)
+    await q.answer()
+
+
+_callbacks_v22 = callbacks
+
+
+async def callbacks(update, ctx):
+    q = update.callback_query
+    data = (q.data or "") if q else ""
+    try:
+        if data.startswith("lb:"):
+            return await _cb_lb(update, ctx)
+        if data.startswith("gb:"):
+            return await _cb_gamble(update, ctx)
+        if data.startswith("ga:"):
+            return await _cb_ga(update, ctx)
+        if data.startswith("rs:"):
+            return await _cb_reset(update, ctx)
+        if data.startswith("pr:"):
+            return await _cb_premium(update, ctx)
+        if data.startswith(("ppayok:", "ppayno:")):
+            return await product_admin_callback(update, ctx)
+        if data.startswith(("wheel_pay", "bet:")):
+            return await q.answer("چرخ شانس و شرط حالا توی «قمار» هستن؛ بنویس: قمار", show_alert=True)
+    except Exception:
+        logging.exception("v23 callback failed: %s", data)
+        try:
+            await q.answer("یه خطای داخلی پیش اومد.", show_alert=True)
+        except Exception:
+            pass
+        return
+    return await _callbacks_v22(update, ctx)
+
+
+# ---- بخش پولی خاموشه: فروشگاه ویژه هم از دستورها حذف می‌شه
+if not PAID_FEATURES:
+    for _k in [k for k, c in REGISTRY.items() if c.fn.__name__ == "cmd_premium"]:
+        del REGISTRY[_k]
+# ---------------- END v23 hooks ----------------
+
+
+
 def main():
     if not TOKEN:
         raise RuntimeError("متغیر محیطی BOT_TOKEN تنظیم نشده است؛ توکن را داخل کد ننویسید.")
@@ -13078,10 +15267,11 @@ def main():
     if hasattr(builder, "post_stop"):
         builder = builder.post_stop(_post_stop)
     app = builder.build()
-    app.add_handler(PreCheckoutQueryHandler(stars_precheckout))
-    app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, stars_successful_payment))
-    app.add_handler(CallbackQueryHandler(manual_order_admin_callback, pattern=r"^pay(?:ok|no):\d+$"), group=-1)
-    app.add_handler(MessageHandler(filters.PHOTO | filters.Document.ALL, manual_receipt_media_update), group=-1)
+    if PAID_FEATURES:
+        app.add_handler(PreCheckoutQueryHandler(stars_precheckout))
+        app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, stars_successful_payment))
+        app.add_handler(CallbackQueryHandler(manual_order_admin_callback, pattern=r"^pay(?:ok|no):\d+$"), group=-1)
+        app.add_handler(MessageHandler(filters.PHOTO | filters.Document.ALL, manual_receipt_media_update), group=-1)
     app.add_handler(MessageHandler(filters.Document.ALL, restore_handler))
     app.add_handler(MessageHandler(filters.TEXT, router))
     app.add_handler(CallbackQueryHandler(callbacks))
